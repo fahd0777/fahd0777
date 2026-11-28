@@ -1663,6 +1663,7 @@ function CalendarTab({ appointments, addAppointment, deleteAppointment, updateAp
 function LectureRow({ lecture, idx, appointments, onUpdate, addAppointment, deleteAppointment, onRemove = null }) {
   const [scheduling, setScheduling] = useState(false);
   const [confirmRm, setConfirmRm] = useState(false);
+  const pushUndoL = useContext(UndoCtx);
   const l = { title: "", description: "", notes: "", done: false, date: "", time: "", duration: 60, apptId: null, ...lecture };
 
   const freeAppts = (appointments || []).filter((a) => a.source !== "lecture" && a.source !== "task").sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -1674,6 +1675,18 @@ function LectureRow({ lecture, idx, appointments, onUpdate, addAppointment, dele
     addAppointment({ ...old });
     onUpdate({ date: old.date, time: old.time, duration: old.duration, apptId: old.id, ...(l.title ? {} : { title: old.title }) });
     setScheduling(false);
+  };
+
+  const clearSchedule = () => {
+    const prevAppt = l.apptId ? (appointments || []).find((a) => a.id === l.apptId) : null;
+    const prev = { apptId: l.apptId || null, date: l.date || "", time: l.time || "", duration: l.duration || 60 };
+    if (l.apptId) deleteAppointment(l.apptId);
+    onUpdate({ apptId: null, date: "", time: "" });
+    setScheduling(false);
+    if (pushUndoL) pushUndoL(`اتشال ميعاد المحاضرة ${idx + 1}`, () => {
+      if (prevAppt) addAppointment({ ...prevAppt });
+      onUpdate(prev);
+    });
   };
 
   const handleSchedule = (appt) => {
@@ -1705,6 +1718,11 @@ function LectureRow({ lecture, idx, appointments, onUpdate, addAppointment, dele
         >
           <Calendar size={11} /> {l.date ? `${l.date} ${l.time ? formatTime12(l.time) : ""}` : "حدد الميعاد"}
         </button>
+        {(l.apptId || l.date) && (
+          <button onClick={clearSchedule} title="يشيل الميعاد من الكاليندر والمحاضرة تفضل موجودة" className="shrink-0 flex items-center gap-1 text-[11px] px-2 py-1 border border-amber-400/40 text-amber-300 hover:bg-amber-400/10" style={{ clipPath: clip }}>
+            <X size={11} /> شيل الميعاد
+          </button>
+        )}
         {onRemove && (confirmRm ? (
           <span className="shrink-0 flex items-center gap-1">
             <button onClick={() => { setConfirmRm(false); onRemove(); }} className="text-[11px] px-2 py-1 border border-rose-400/60 text-rose-300 hover:bg-rose-400/10" style={{ clipPath: clip }}>أكيد، شيلها</button>
@@ -6025,7 +6043,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-26 ب
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-28 أ
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
