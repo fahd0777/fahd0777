@@ -2402,7 +2402,9 @@ function CourseCard({ course, appointments, onUpdate, onDelete, addAppointment, 
 function CoursesTab({ courses, appointments, updateCourses, addAppointment, deleteAppointment, addAccountEntry, removeAccountEntry, focus = null }) {
   useEffect(() => {
     if (!focus) return;
-    const t = setTimeout(() => { const el = document.querySelector(`[data-course-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150);
+    const fc = courses.find((c) => c.id === focus.id);
+    if (fc) { const st = courseStage(fc); setOpenSec((o) => (o[st] ? o : { ...o, [st]: true })); }
+    const t = setTimeout(() => { const el = document.querySelector(`[data-course-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 250);
     return () => clearTimeout(t);
   }, [focus && focus.n]);
   const [newCourse, setNewCourse] = useState("");
@@ -6108,7 +6110,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-29 ج
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-29 د
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
