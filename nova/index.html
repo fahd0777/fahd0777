@@ -521,6 +521,14 @@ function ModeTag({ mode }) {
 }
 
 // small "I did it" checkbox for an appointment (marker only, never deletes anything)
+function OpenBtn({ a, canOpen, openTarget, size = 13 }) {
+  if (!canOpen || !openTarget || !canOpen(a)) return null;
+  const isTask = a.source === "task";
+  return (
+    <button onClick={(e) => { e.stopPropagation(); openTarget(a); }} onPointerDown={(e) => e.stopPropagation()} title={isTask ? "افتح المشروع" : "افتح الكورس"} className="shrink-0 flex items-center justify-center border border-cyan-400/40 text-cyan-300 hover:bg-cyan-400/10 rounded-md" style={{ width: size + 7, height: size + 7, fontSize: size, lineHeight: 1 }}>↗</button>
+  );
+}
+
 function DoneBox({ done, onToggle, size = 18 }) {
   return (
     <button onClick={(e) => { e.stopPropagation(); onToggle && onToggle(); }} title={done ? "شيل علامة الخلصان" : "علّمه خلصان"} className="shrink-0 flex items-center justify-center border rounded-md" style={{ width: size, height: size, borderColor: done ? "#34d399" : "rgba(148,163,184,0.5)", background: done ? "rgba(52,211,153,0.2)" : "transparent", color: "#34d399", fontSize: size * 0.7, lineHeight: 1 }}>
@@ -1129,9 +1137,16 @@ function TaskItem({ task, project, appointments, onToggle, onDelete, onEdit, onA
 }
 
 /* ---------------- Projects tab ---------------- */
-function ProjectsTab({ projects, appointments, updateProjects, addAppointment }) {
+function ProjectsTab({ projects, appointments, updateProjects, addAppointment, focus = null }) {
   const [newProject, setNewProject] = useState("");
   const [openIds, setOpenIds] = useState({});
+  useEffect(() => {
+    if (!focus) return;
+    setSearch("");
+    setOpenIds((o) => ({ ...o, [focus.id]: true }));
+    const t = setTimeout(() => { const el = document.querySelector(`[data-project-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120);
+    return () => clearTimeout(t);
+  }, [focus && focus.n]);
   const [draft, setDraft] = useState({});
   const [search, setSearch] = useState("");
 
@@ -1219,7 +1234,7 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment })
           return (
             <Panel key={project.id} className="p-0 overflow-hidden">
               <CornerTicks />
-              <button onClick={() => setOpenIds({ ...openIds, [project.id]: !open })} className="w-full flex items-center justify-between px-4 py-3">
+              <button data-project-id={project.id} onClick={() => setOpenIds({ ...openIds, [project.id]: !open })} className="w-full flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-2">
                   {open ? <ChevronDown size={16} className="text-slate-400" /> : <ChevronRight size={16} className="text-slate-400" />}
                   <span className="w-2 h-2 rounded-full" style={{ background: project.color, boxShadow: `0 0 6px ${project.color}` }} />
@@ -1466,7 +1481,7 @@ function DailyTab({ daily, updateDaily }) {
 }
 
 /* ---------------- Calendar tab ---------------- */
-function CalendarTab({ appointments, addAppointment, deleteAppointment, updateAppointment, courses = [], updateCourses, focusDay = null, onFocusDone = null, apptDone = {}, toggleDone }) {
+function CalendarTab({ appointments, addAppointment, deleteAppointment, updateAppointment, courses = [], updateCourses, focusDay = null, onFocusDone = null, apptDone = {}, toggleDone, canOpen, openTarget }) {
   const pushUndo = useContext(UndoCtx);
   const [editingId, setEditingId] = useState(null);
   const saveEdit = (a, v) => {
@@ -1626,6 +1641,7 @@ function CalendarTab({ appointments, addAppointment, deleteAppointment, updateAp
                     <span className={`flex-1 truncate ${apptDone[a.id] ? "text-slate-500 line-through" : "text-slate-100"}`}>{a.title}</span>
                     <ModeTag mode={apptMode(a, courses)} />
                     {a.projectName && <span className="text-[10px] text-slate-500 shrink-0">{a.projectName}</span>}
+                    <OpenBtn a={a} canOpen={canOpen} openTarget={openTarget} />
                     <button onClick={() => setEditingId(a.id)} className="text-slate-500 hover:text-cyan-300 shrink-0" title="تعديل">
                       <Pencil size={13} />
                     </button>
@@ -2007,9 +2023,10 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
   );
 }
 
-function CourseCard({ course, appointments, onUpdate, onDelete, addAppointment, deleteAppointment, addAccountEntry, removeAccountEntry, onMoveUp, onMoveDown, canMoveUp, canMoveDown, position }) {
+function CourseCard({ course, appointments, onUpdate, onDelete, addAppointment, deleteAppointment, addAccountEntry, removeAccountEntry, onMoveUp, onMoveDown, canMoveUp, canMoveDown, position, focusKey = null }) {
   const pushUndo = useContext(UndoCtx);
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (focusKey) setOpen(true); }, [focusKey]);
   const [collecting, setCollecting] = useState(false);
   const [collectDesc, setCollectDesc] = useState("");
   const [collectWallet, setCollectWallet] = useState(DEFAULT_WALLET);
@@ -2382,7 +2399,12 @@ function CourseCard({ course, appointments, onUpdate, onDelete, addAppointment, 
   );
 }
 
-function CoursesTab({ courses, appointments, updateCourses, addAppointment, deleteAppointment, addAccountEntry, removeAccountEntry }) {
+function CoursesTab({ courses, appointments, updateCourses, addAppointment, deleteAppointment, addAccountEntry, removeAccountEntry, focus = null }) {
+  useEffect(() => {
+    if (!focus) return;
+    const t = setTimeout(() => { const el = document.querySelector(`[data-course-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 150);
+    return () => clearTimeout(t);
+  }, [focus && focus.n]);
   const [newCourse, setNewCourse] = useState("");
   const [newPrice, setNewPrice] = useState("");
   const [newType, setNewType] = useState("group");
@@ -2451,8 +2473,9 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
     const group = stage === "done" ? doneCourses : stage === "pending" ? pendingCourses : activeCourses;
     const pos = group.findIndex((c) => c.id === course.id);
     return (
+      <div key={course.id} data-course-id={course.id}>
       <CourseCard
-        key={course.id}
+        focusKey={focus && focus.id === course.id ? focus.n : null}
         course={course}
         appointments={appointments}
         addAppointment={addAppointment}
@@ -2467,6 +2490,7 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
         canMoveDown={pos < group.length - 1}
         position={pos + 1}
       />
+      </div>
     );
   };
 
@@ -5156,7 +5180,7 @@ function QuickAdd({ appointments, addAppointment, deleteAppointment, accounts, a
 
 let dashFoldSession = {};
 try { localStorage.removeItem("nova:dashFold"); } catch (e) { /* ignore */ }
-function DashboardTab({ clients, projects, updateProjects, novaTasks, updateNovaTasks, appointments, daily, accounts, courses, commitments, goals, top3, updateTop3, onGo, onGoDay, updateCourses, onDayStatus, apptDone = {}, toggleDone }) {
+function DashboardTab({ clients, projects, updateProjects, novaTasks, updateNovaTasks, appointments, daily, accounts, courses, commitments, goals, top3, updateTop3, onGo, onGoDay, updateCourses, onDayStatus, apptDone = {}, toggleDone, canOpen, openTarget }) {
   const today = todayISO();
   const [justDone, setJustDone] = useState({});
 
@@ -5383,7 +5407,7 @@ function DashboardTab({ clients, projects, updateProjects, novaTasks, updateNova
         ) : (
           <div className="flex flex-col gap-1.5">
             {todayAppts.slice(0, 5).map((a) => (
-              <div key={a.id} className="text-sm text-slate-200 flex items-center gap-2"><DoneBox size={16} done={!!apptDone[a.id]} onToggle={() => toggleDone && toggleDone(a)} /><span className={`truncate ${apptDone[a.id] ? "text-slate-500 line-through" : ""}`}>{formatTime12(a.time)} — {a.title}</span><ModeTag mode={apptMode(a, courses)} /></div>
+              <div key={a.id} className="text-sm text-slate-200 flex items-center gap-2"><DoneBox size={16} done={!!apptDone[a.id]} onToggle={() => toggleDone && toggleDone(a)} /><OpenBtn a={a} canOpen={canOpen} openTarget={openTarget} size={11} /><span className={`truncate ${apptDone[a.id] ? "text-slate-500 line-through" : ""}`}>{formatTime12(a.time)} — {a.title}</span><ModeTag mode={apptMode(a, courses)} /></div>
             ))}
           </div>
         )}
@@ -5397,7 +5421,7 @@ function DashboardTab({ clients, projects, updateProjects, novaTasks, updateNova
             <div className="flex flex-col gap-1.5">
               {upcomingAppts.slice(0, 6).map((a) => (
                 <div key={a.id} className="text-sm text-slate-300 flex flex-wrap items-center gap-x-2">
-                  <DoneBox size={16} done={!!apptDone[a.id]} onToggle={() => toggleDone && toggleDone(a)} />
+                  <DoneBox size={16} done={!!apptDone[a.id]} onToggle={() => toggleDone && toggleDone(a)} /><OpenBtn a={a} canOpen={canOpen} openTarget={openTarget} size={11} />
                   <span className="text-amber-300 text-xs shrink-0">{dayLabel(a.date)}</span>
                   <span className={`truncate ${apptDone[a.id] ? "text-slate-500 line-through" : ""}`}>{a.time ? `${formatTime12(a.time)} — ` : ""}{a.title}</span>
                   <ModeTag mode={a.mode} />
@@ -5658,6 +5682,7 @@ function App() {
   const apptDoneRef = useRef({});
   apptDoneRef.current = apptDone;
   const [calDay, setCalDay] = useState(null);
+  const [focus, setFocus] = useState(null); // {kind:"course"|"project", id, n}
   const [undoItem, setUndoItem] = useState(null);
   const undoTimer = useRef(null);
   const pushUndo = useCallback((label, restore) => {
@@ -5691,6 +5716,11 @@ function App() {
       if (tk) return { kind: "task", pr, tk, done: !!tk.done };
     }
     return null;
+  };
+  const canOpen = (a) => !!(a && ((a.source === "lecture" && a.courseId && courses.some((c) => c.id === a.courseId)) || (a.source === "task" && a.projectName && projects.some((x) => x.name === a.projectName))));
+  const openTarget = (a) => {
+    if (a.source === "lecture" && a.courseId) { setFocus({ kind: "course", id: a.courseId, n: Date.now() }); setTab("courses"); return; }
+    if (a.source === "task") { const pr = projects.find((x) => x.name === a.projectName); if (pr) { setFocus({ kind: "project", id: pr.id, n: Date.now() }); setTab("projects"); } }
   };
   const effDone = {};
   appointments.forEach((a) => {
@@ -6028,17 +6058,20 @@ function App() {
               onGo={setTab}
               onDayStatus={setDayStatus}
               apptDone={effDone}
+              canOpen={canOpen}
+              openTarget={openTarget}
               toggleDone={toggleDone}
               onGoDay={(iso) => { setCalDay(iso); setTab("calendar"); }}
               updateCourses={updateCourses}
             />
           )}
           {tab === "goals" && <GoalsTab goals={goals} updateGoals={updateGoals} />}
-          {tab === "projects" && <ProjectsTab projects={projects} appointments={appointments} updateProjects={updateProjects} addAppointment={addAppointment} />}
+          {tab === "projects" && <ProjectsTab projects={projects} appointments={appointments} updateProjects={updateProjects} addAppointment={addAppointment} focus={focus && focus.kind === "project" ? focus : null} />}
           {tab === "daily" && <DailyTab daily={daily} updateDaily={updateDaily} />}
-          {tab === "calendar" && <CalendarTab appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} updateAppointment={updateAppointment} courses={courses} updateCourses={updateCourses} focusDay={calDay} onFocusDone={() => setCalDay(null)} apptDone={effDone} toggleDone={toggleDone} />}
+          {tab === "calendar" && <CalendarTab appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} updateAppointment={updateAppointment} courses={courses} updateCourses={updateCourses} focusDay={calDay} onFocusDone={() => setCalDay(null)} apptDone={effDone} canOpen={canOpen} openTarget={openTarget} toggleDone={toggleDone} />}
           {tab === "courses" && (
             <CoursesTab
+              focus={focus && focus.kind === "course" ? focus : null}
               courses={courses}
               appointments={appointments}
               updateCourses={updateCourses}
@@ -6075,7 +6108,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-29 ب
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-29 ج
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
