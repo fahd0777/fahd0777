@@ -1846,6 +1846,7 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
   const [customHours, setCustomHours] = useState((initial && initial.customHours) || "3");
   const [override, setOverride] = useState({});
   const [rowTimes, setRowTimes] = useState({});
+  const [posts, setPosts] = useState([]); // rows where "postpone from here" was pressed
 
   const presetDays = (SCHEDULE_PRESETS.find((x) => x.key === preset) || {}).days || [];
   const days = preset === "custom" ? customDays : presetDays;
@@ -1861,7 +1862,11 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
     return time;
   };
 
-  const dates = useMemo(() => buildScheduleDates(startDate, days, count), [startDate, daysKey, count]);
+  const postsKey = posts.join(",");
+  const dates = useMemo(() => {
+    const base = buildScheduleDates(startDate, days, count + posts.length);
+    return Array.from({ length: count }, (_, i) => base[i + posts.filter((q) => q <= i).length]).filter(Boolean);
+  }, [startDate, daysKey, count, postsKey]);
   const apptsForCheck = useMemo(() => (appointments || []).filter((a) => !excludeIds.includes(a.id)), [appointments, exKey]);
   const rows = dates.map((date, i) => {
     const t = timeFor(date, i);
@@ -1871,8 +1876,8 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
   const included = rows.filter((r) => !r.locked && r.ok && (override[r.idx] != null ? override[r.idx] : r.conflicts.length === 0));
   const key = JSON.stringify(included.map((r) => [r.idx, r.date, r.time])) + "|" + duration;
 
-  useEffect(() => { setRowTimes({}); }, [startDate, daysKey, count, preset, lockKey]);
-  useEffect(() => { setOverride({}); }, [startDate, daysKey, count, time, dayTimesKey, duration, lockKey, preset]);
+  useEffect(() => { setRowTimes({}); setPosts([]); }, [startDate, daysKey, count, preset, lockKey]);
+  useEffect(() => { setOverride({}); }, [startDate, daysKey, count, time, dayTimesKey, duration, lockKey, preset, postsKey]);
   useEffect(() => {
     onResult(included.map((r) => ({ idx: r.idx, date: r.date, time: r.time, duration })), { preset, customDays, dayTimes, time, durKey, customHours });
   }, [key]);
@@ -1948,6 +1953,12 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
           <div className="text-sm text-slate-300">
             هيتسجل {included.length} من {rows.length} ميعاد{conflictCount > 0 ? ` · ${conflictCount} فيهم تعارض (مش متعلّم عليهم — علّم عليهم لو عايزهم)` : ""} · تقدر تغيّر ساعة أي سيشن لوحدها من القايمة
           </div>
+          {posts.length > 0 && (
+            <div className="flex items-center gap-2 text-xs text-amber-300">
+              اتأجّل {posts.length} خانة
+              <button type="button" onClick={() => setPosts((q) => q.slice(0, -1))} className="px-2 py-1 border border-slate-500/50 text-slate-300 hover:bg-slate-400/10" style={{ clipPath: clip }}>رجّع آخر تأجيل</button>
+            </div>
+          )}
           {rows.map((r) => {
             const on = included.some((x) => x.idx === r.idx);
             const d = parseISO(r.date);
@@ -1963,6 +1974,7 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
                   <>
                     <TimeField value={r.time} onChange={(v) => { setRowTimes((m) => ({ ...m, [r.idx]: v })); setOverride((o) => { const n = { ...o }; delete n[r.idx]; return n; }); }} inputCls={timeInputCls} />
                     {startM != null && <span className="text-slate-400">← {fmtMin(startM + duration)}</span>}
+                    <button type="button" onClick={() => setPosts((q) => [...q, r.idx])} title="يرحّل السيشن دي وكل اللي بعدها خانة واحدة قدام" className="text-[11px] px-2 py-1 border border-amber-400/40 text-amber-300 hover:bg-amber-400/10" style={{ clipPath: clip }}>أجّل من هنا ⏭</button>
                   </>
                 )}
                 {r.conflicts.length > 0 && <span className="text-amber-300">⚠ تعارض مع: {r.conflicts.map((c) => `${c.title} (${formatTime12(c.time)})`).join("، ")}</span>}
@@ -6043,7 +6055,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-28 أ
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-29 أ
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
