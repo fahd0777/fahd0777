@@ -1812,6 +1812,13 @@ const startLabel = (iso) => {
   return { text: (iso <= t ? "بدأ " : "هيبدأ ") + d, started: iso <= t };
 };
 const courseStage = (c) => (c.done ? "done" : c.finished ? "pending" : "active");
+// "upcoming" = start date not reached yet (and nothing finished); moves to "active" automatically when the date arrives
+const courseGroup = (c) => {
+  const st = courseStage(c);
+  if (st !== "active") return st;
+  if (c.startDate && c.startDate > todayISO() && !(c.lectures || []).some((l) => l.done)) return "upcoming";
+  return "active";
+};
 
 /* ---------------- Auto schedule planner (courses) ---------------- */
 const SCHEDULE_PRESETS = [
@@ -2403,7 +2410,7 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   useEffect(() => {
     if (!focus) return;
     const fc = courses.find((c) => c.id === focus.id);
-    if (fc) { const st = courseStage(fc); setOpenSec((o) => (o[st] ? o : { ...o, [st]: true })); }
+    if (fc) { const st = courseGroup(fc); setOpenSec((o) => (o[st] ? o : { ...o, [st]: true })); }
     const t = setTimeout(() => { const el = document.querySelector(`[data-course-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 250);
     return () => clearTimeout(t);
   }, [focus && focus.n]);
@@ -2418,7 +2425,7 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   const [planOpen, setPlanOpen] = useState(false);
   const [planResult, setPlanResult] = useState([]);
   const [planCfg, setPlanCfg] = useState(null);
-  const [openSec, setOpenSec] = useState({ active: false, pending: false, done: false });
+  const [openSec, setOpenSec] = useState({ upcoming: false, active: false, pending: false, done: false });
   const toggleSec = (k) => setOpenSec((o) => ({ ...o, [k]: !o[k] }));
 
   const addCourse = () => {
@@ -2452,7 +2459,7 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   const moveCourse = (id, direction) => {
     const me = courses.find((c) => c.id === id);
     if (!me) return;
-    const groupIds = courses.filter((c) => courseStage(c) === courseStage(me)).map((c) => c.id);
+    const groupIds = courses.filter((c) => courseGroup(c) === courseGroup(me)).map((c) => c.id);
     const pos = groupIds.indexOf(id);
     const swapPos = direction === "up" ? pos - 1 : pos + 1;
     if (swapPos < 0 || swapPos >= groupIds.length) return;
@@ -2464,15 +2471,16 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
     updateCourses(next);
   };
 
-  const activeCourses = courses.filter((c) => courseStage(c) === "active");
-  const pendingCourses = courses.filter((c) => courseStage(c) === "pending");
-  const doneCourses = courses.filter((c) => courseStage(c) === "done");
+  const upcomingCourses = courses.filter((c) => courseGroup(c) === "upcoming");
+  const activeCourses = courses.filter((c) => courseGroup(c) === "active");
+  const pendingCourses = courses.filter((c) => courseGroup(c) === "pending");
+  const doneCourses = courses.filter((c) => courseGroup(c) === "done");
   const sumPrice = (list) => list.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
   const pendingTotal = pendingCourses.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
 
   const renderCourse = (course) => {
-    const stage = courseStage(course);
-    const group = stage === "done" ? doneCourses : stage === "pending" ? pendingCourses : activeCourses;
+    const stage = courseGroup(course);
+    const group = stage === "done" ? doneCourses : stage === "pending" ? pendingCourses : stage === "upcoming" ? upcomingCourses : activeCourses;
     const pos = group.findIndex((c) => c.id === course.id);
     return (
       <div key={course.id} data-course-id={course.id}>
@@ -2584,24 +2592,42 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
 
       {courses.length === 0 && <div className="text-sm text-slate-500 text-center py-6">لسه مفيش كورسات — ضيف أول واحد فوق.</div>}
 
-      {[
-        { key: "active", list: activeCourses, label: "كورسات شغالة", color: "#22d3ee", Icon: BookOpen, extra: sumPrice(activeCourses) > 0 ? " · " + sumPrice(activeCourses).toLocaleString("ar-EG") : "" },
-        { key: "pending", list: pendingCourses, label: "تحت التحصيل", color: "#fbbf24", Icon: Clock3, extra: sumPrice(pendingCourses) > 0 ? " · " + sumPrice(pendingCourses).toLocaleString("ar-EG") : "" },
-        { key: "done", list: doneCourses, label: "كورسات خلصت", color: "#34d399", Icon: CheckCircle2, extra: sumPrice(doneCourses) > 0 ? " · " + sumPrice(doneCourses).toLocaleString("ar-EG") : "" },
-      ].map(({ key, list, label, color, Icon, extra }) => (
-        <div key={key} className="flex flex-col gap-3">
-          <button
-            onClick={() => toggleSec(key)}
-            className="flex items-center gap-2 px-3 py-2.5 border text-sm w-full text-right"
-            style={{ clipPath: clip, borderColor: color + "55", color, background: openSec[key] ? color + "14" : "transparent" }}
-          >
-            {openSec[key] ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-            <Icon size={15} />
-            <span className="flex-1">{label} ({list.length}){extra}</span>
-          </button>
-          {openSec[key] && (list.length === 0 ? <div className="text-xs text-slate-500 text-center py-2">مفيش كورسات هنا.</div> : list.map((course) => renderCourse(course)))}
-        </div>
-      ))}
+      {(() => {
+        const secs = [
+          { key: "upcoming", list: upcomingCourses, label: "هتبدأ", color: "#a78bfa", Icon: Calendar },
+          { key: "active", list: activeCourses, label: "شغالة", color: "#22d3ee", Icon: BookOpen },
+          { key: "pending", list: pendingCourses, label: "تحت التحصيل", color: "#fbbf24", Icon: Clock3 },
+          { key: "done", list: doneCourses, label: "خلصت", color: "#34d399", Icon: CheckCircle2 },
+        ];
+        return (
+          <>
+            <div className="grid grid-cols-4 gap-2.5">
+              {secs.map(({ key, list, label, color, Icon }) => (
+                <button
+                  key={key}
+                  onClick={() => toggleSec(key)}
+                  className="relative flex flex-col items-center gap-1.5 py-3 px-1 border rounded-2xl"
+                  style={{ borderColor: openSec[key] ? color : "rgba(148,163,184,0.18)", background: openSec[key] ? color + "1c" : "rgba(15,23,42,0.5)", opacity: list.length === 0 ? 0.6 : 1 }}
+                >
+                  <span className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ background: color + "22", color, boxShadow: `inset 0 0 0 1px ${color}44` }}>
+                    <Icon size={22} />
+                  </span>
+                  <span className="text-[11px] leading-tight text-slate-300 text-center line-clamp-2" style={{ minHeight: 28 }}>{label}</span>
+                  {list.length > 0 && <span className="absolute -top-1.5 -left-1.5 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono flex items-center justify-center text-slate-950 font-bold" style={{ background: color }}>{list.length}</span>}
+                </button>
+              ))}
+            </div>
+            {secs.map(({ key, list, label, color }) =>
+              openSec[key] ? (
+                <div key={key} className="flex flex-col gap-3">
+                  <div className="text-xs px-1" style={{ color }}>{label} ({list.length}){sumPrice(list) > 0 ? " · " + sumPrice(list).toLocaleString("ar-EG") : ""}</div>
+                  {list.length === 0 ? <div className="text-xs text-slate-500 text-center py-2">مفيش كورسات هنا.</div> : list.map((course) => renderCourse(course))}
+                </div>
+              ) : null
+            )}
+          </>
+        );
+      })()}
     </div>
   );
 }
@@ -5308,7 +5334,7 @@ function DashboardTab({ clients, projects, updateProjects, novaTasks, updateNova
     const st = clientStatus(c);
     return sum + (st.state === "upcoming" ? 0 : st.remaining) + (st.missedTotal || 0);
   }, 0);
-  const activeCourseCount = courses.filter((c) => courseStage(c) === "active").length;
+  const activeCourseCount = courses.filter((c) => courseGroup(c) === "active").length;
   const fmtN = (n) => n.toLocaleString("ar-EG");
 
   return (
@@ -6110,7 +6136,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-29 د
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 أ
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
