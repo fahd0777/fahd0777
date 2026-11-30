@@ -932,6 +932,12 @@ function AppointmentForm({ appointments, initialTitle = "", initialDate = "", in
           />
           <span className="text-[10px] text-slate-500 shrink-0">دقيقة</span>
         </div>
+        {time && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] text-slate-500 shrink-0">ينتهي</span>
+            <TimeField value={minToHHMM(toMinutes(time) + (Number(duration) || 60))} onChange={(v) => { const em = toMinutes(v); const sm = toMinutes(time); if (em != null && sm != null && em > sm) { setDuration(em - sm); setConfirming(false); } }} inputCls={inputCls} />
+          </div>
+        )}
         <button
           onClick={submit}
           className="flex items-center gap-1 px-3 py-1.5 text-sm border transition-colors"
@@ -1219,16 +1225,37 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
 
       {projects.length === 0 && <div className="text-sm text-slate-500 text-center py-6">لسه مفيش مشاريع — ضيف أول واحد فوق.</div>}
 
-      {projects
+      {(() => {
+      const plist = projects
         .map((project) => {
           const q = search.trim();
           const matchesProject = !q || project.name.includes(q);
           const filteredTasks = q ? (project.tasks || []).filter((t) => t.text.includes(q)) : (project.tasks || []);
           return { project, matchesProject, filteredTasks };
         })
-        .filter(({ matchesProject, filteredTasks }) => !search.trim() || matchesProject || filteredTasks.length > 0)
-        .map(({ project, filteredTasks }) => {
+        .filter(({ matchesProject, filteredTasks }) => !search.trim() || matchesProject || filteredTasks.length > 0);
+      return (
+      <>
+      {plist.length > 0 && (
+        <div className="grid grid-cols-4 gap-2.5">
+          {plist.map(({ project }) => {
+            const isOpen = openIds[project.id] ?? false;
+            const pc = (project.tasks || []).filter((t) => !t.done).length;
+            return (
+              <button key={project.id} data-project-tile={project.id} onClick={() => setOpenIds({ ...openIds, [project.id]: !isOpen })} className="relative flex flex-col items-center gap-1.5 py-3 px-1 border rounded-2xl" style={{ borderColor: isOpen ? project.color : "rgba(148,163,184,0.18)", background: isOpen ? project.color + "1c" : "rgba(15,23,42,0.5)" }}>
+                <span className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ background: project.color + "22", color: project.color, boxShadow: `inset 0 0 0 1px ${project.color}44` }}>
+                  <Folder size={22} />
+                </span>
+                <span className="text-[11px] leading-tight text-slate-300 text-center line-clamp-2" style={{ minHeight: 28 }}>{project.name}</span>
+                {pc > 0 && <span className="absolute -top-1.5 -left-1.5 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono flex items-center justify-center text-slate-950 font-bold" style={{ background: project.color }}>{pc}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {plist.map(({ project, filteredTasks }) => {
           const open = openIds[project.id] ?? false;
+          if (!open) return null;
           const d = draft[project.id] || { text: "", priority: "important", time: "" };
           const pendingCount = (project.tasks || []).filter((t) => !t.done).length;
           return (
@@ -1301,6 +1328,9 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
             </Panel>
           );
         })}
+      </>
+      );
+      })()}
     </div>
   );
 }
@@ -1869,6 +1899,7 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
   const [customHours, setCustomHours] = useState((initial && initial.customHours) || "3");
   const [override, setOverride] = useState({});
   const [rowTimes, setRowTimes] = useState({});
+  const [rowDurs, setRowDurs] = useState({}); // per-session duration override (minutes)
   const [anchors, setAnchors] = useState([]); // [{idx, date}] — sessions you postponed to a chosen date
   const [pick, setPick] = useState(null); // {idx, value} — date picker open on a row
 
@@ -1904,16 +1935,18 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
   const apptsForCheck = useMemo(() => (appointments || []).filter((a) => !excludeIds.includes(a.id)), [appointments, exKey]);
   const rows = dates.map((date, i) => {
     const t = timeFor(date, i);
-    const ok = !!t && duration > 0;
-    return { idx: i, date, time: t, ok, locked: lockedIdx.includes(i), conflicts: ok ? findConflicts(apptsForCheck, date, t, duration, null) : [] };
+    const dur = rowDurs[i] != null ? rowDurs[i] : duration;
+    const ok = !!t && dur > 0;
+    return { idx: i, date, time: t, dur, ok, locked: lockedIdx.includes(i), conflicts: ok ? findConflicts(apptsForCheck, date, t, dur, null) : [] };
   });
   const included = rows.filter((r) => !r.locked && r.ok && (override[r.idx] != null ? override[r.idx] : r.conflicts.length === 0));
-  const key = JSON.stringify(included.map((r) => [r.idx, r.date, r.time])) + "|" + duration;
+  const key = JSON.stringify(included.map((r) => [r.idx, r.date, r.time, r.dur])) + "|" + duration;
 
-  useEffect(() => { setRowTimes({}); setAnchors([]); setPick(null); }, [startDate, daysKey, count, preset, lockKey]);
+  useEffect(() => { setRowTimes({}); setRowDurs({}); setAnchors([]); setPick(null); }, [startDate, daysKey, count, preset, lockKey]);
+  useEffect(() => { setRowDurs({}); }, [duration]);
   useEffect(() => { setOverride({}); }, [startDate, daysKey, count, time, dayTimesKey, duration, lockKey, preset, postsKey]);
   useEffect(() => {
-    onResult(included.map((r) => ({ idx: r.idx, date: r.date, time: r.time, duration })), { preset, customDays, dayTimes, time, durKey, customHours });
+    onResult(included.map((r) => ({ idx: r.idx, date: r.date, time: r.time, duration: r.dur })), { preset, customDays, dayTimes, time, durKey, customHours });
   }, [key]);
 
   const chip = (active, c = "#22d3ee") => ({ clipPath: clip, borderColor: active ? c : "rgba(148,163,184,0.25)", color: active ? c : "#94a3b8", background: active ? c + "14" : "transparent" });
@@ -2006,8 +2039,15 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
                   <span className="text-emerald-300">خلصت — اتخطّت</span>
                 ) : (
                   <>
+                    <span className="text-[10px] text-slate-500">بداية</span>
                     <TimeField value={r.time} onChange={(v) => { setRowTimes((m) => ({ ...m, [r.idx]: v })); setOverride((o) => { const n = { ...o }; delete n[r.idx]; return n; }); }} inputCls={timeInputCls} />
-                    {startM != null && <span className="text-slate-400">← {fmtMin(startM + duration)}</span>}
+                    {startM != null && (
+                      <>
+                        <span className="text-[10px] text-slate-500">نهاية</span>
+                        <TimeField value={minToHHMM(startM + r.dur)} onChange={(v) => { const em = toMinutes(v); if (em != null && em > startM) { setRowDurs((m) => ({ ...m, [r.idx]: em - startM })); setOverride((o) => { const n = { ...o }; delete n[r.idx]; return n; }); } }} inputCls={timeInputCls} />
+                        {startM + r.dur >= 1440 && <span className="text-[10px] text-slate-500">(لحد ١٢ ص)</span>}
+                      </>
+                    )}
                     {pick && pick.idx === r.idx ? (
                       <span className="flex flex-wrap items-center gap-1.5 w-full">
                         <input type="date" value={pick.value} onChange={(e) => setPick({ idx: r.idx, value: e.target.value })} className="bg-transparent border border-amber-400/40 outline-none px-2 py-1 text-sm text-slate-100" />
@@ -6136,7 +6176,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 أ
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 ب
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
