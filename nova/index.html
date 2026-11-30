@@ -2657,6 +2657,17 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
                 </button>
               ))}
             </div>
+            {secs.filter((x) => openSec[x.key]).length >= 2 && (() => {
+              const op = secs.filter((x) => openSec[x.key]);
+              const n = op.reduce((a, x) => a + x.list.length, 0);
+              const tot = op.reduce((a, x) => a + sumPrice(x.list), 0);
+              return (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 border text-sm" style={{ clipPath: clip, borderColor: "rgba(226,232,240,0.35)", background: "rgba(226,232,240,0.06)", color: "#e2e8f0" }}>
+                  <span>الإجمالي ({op.map((x) => x.label).join(" + ")})</span>
+                  <span className="font-mono">{n} كورس{tot > 0 ? " · " + tot.toLocaleString("ar-EG") : ""}</span>
+                </div>
+              );
+            })()}
             {secs.map(({ key, list, label, color }) =>
               openSec[key] ? (
                 <div key={key} className="flex flex-col gap-3">
@@ -6176,7 +6187,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 ب
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 ج
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
