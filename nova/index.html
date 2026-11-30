@@ -1149,7 +1149,7 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
   useEffect(() => {
     if (!focus) return;
     setSearch("");
-    setOpenIds((o) => ({ ...o, [focus.id]: true }));
+    setOpenIds({ [focus.id]: true });
     const t = setTimeout(() => { const el = document.querySelector(`[data-project-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 120);
     return () => clearTimeout(t);
   }, [focus && focus.n]);
@@ -1242,7 +1242,7 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
             const isOpen = openIds[project.id] ?? false;
             const pc = (project.tasks || []).filter((t) => !t.done).length;
             return (
-              <button key={project.id} data-project-tile={project.id} onClick={() => setOpenIds({ ...openIds, [project.id]: !isOpen })} className="relative flex flex-col items-center gap-1.5 py-3 px-1 border rounded-2xl" style={{ borderColor: isOpen ? project.color : "rgba(148,163,184,0.18)", background: isOpen ? project.color + "1c" : "rgba(15,23,42,0.5)" }}>
+              <button key={project.id} data-project-tile={project.id} onClick={() => setOpenIds(isOpen ? {} : { [project.id]: true })} className="relative flex flex-col items-center gap-1.5 py-3 px-1 border rounded-2xl" style={{ borderColor: isOpen ? project.color : "rgba(148,163,184,0.18)", background: isOpen ? project.color + "1c" : "rgba(15,23,42,0.5)" }}>
                 <span className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ background: project.color + "22", color: project.color, boxShadow: `inset 0 0 0 1px ${project.color}44` }}>
                   <Folder size={22} />
                 </span>
@@ -1261,7 +1261,7 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
           return (
             <Panel key={project.id} className="p-0 overflow-hidden">
               <CornerTicks />
-              <button data-project-id={project.id} onClick={() => setOpenIds({ ...openIds, [project.id]: !open })} className="w-full flex items-center justify-between px-4 py-3">
+              <button data-project-id={project.id} onClick={() => setOpenIds(open ? {} : { [project.id]: true })} className="w-full flex items-center justify-between px-4 py-3">
                 <div className="flex items-center gap-2">
                   {open ? <ChevronDown size={16} className="text-slate-400" /> : <ChevronRight size={16} className="text-slate-400" />}
                   <span className="w-2 h-2 rounded-full" style={{ background: project.color, boxShadow: `0 0 6px ${project.color}` }} />
@@ -2450,7 +2450,8 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   useEffect(() => {
     if (!focus) return;
     const fc = courses.find((c) => c.id === focus.id);
-    if (fc) { const st = courseGroup(fc); setOpenSec((o) => (o[st] ? o : { ...o, [st]: true })); }
+    setCq("");
+    if (fc) { const st = courseGroup(fc); setOpenSec({ upcoming: false, active: false, pending: false, done: false, [st]: true }); }
     const t = setTimeout(() => { const el = document.querySelector(`[data-course-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 250);
     return () => clearTimeout(t);
   }, [focus && focus.n]);
@@ -2466,7 +2467,8 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   const [planResult, setPlanResult] = useState([]);
   const [planCfg, setPlanCfg] = useState(null);
   const [openSec, setOpenSec] = useState({ upcoming: false, active: false, pending: false, done: false });
-  const toggleSec = (k) => setOpenSec((o) => ({ ...o, [k]: !o[k] }));
+  const toggleSec = (k) => setOpenSec((o) => (o[k] ? { upcoming: false, active: false, pending: false, done: false } : { upcoming: false, active: false, pending: false, done: false, [k]: true }));
+  const [cq, setCq] = useState("");
 
   const addCourse = () => {
     const priceNum = Number(newPrice);
@@ -2641,6 +2643,11 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
         ];
         return (
           <>
+            <div className="relative">
+              <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
+              <input value={cq} onChange={(e) => setCq(e.target.value)} placeholder="دوّر في كورسات هتبدأ وشغالة..." className="w-full bg-transparent border border-cyan-500/25 focus:border-cyan-400/60 outline-none pr-9 pl-8 py-2 text-sm text-slate-100 placeholder:text-slate-500" style={{ clipPath: clip }} />
+              {cq && <button onClick={() => setCq("")} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"><X size={15} /></button>}
+            </div>
             <div className="grid grid-cols-4 gap-2.5">
               {secs.map(({ key, list, label, color, Icon }) => (
                 <button
@@ -2657,18 +2664,21 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
                 </button>
               ))}
             </div>
-            {secs.filter((x) => openSec[x.key]).length >= 2 && (() => {
-              const op = secs.filter((x) => openSec[x.key]);
-              const n = op.reduce((a, x) => a + x.list.length, 0);
-              const tot = op.reduce((a, x) => a + sumPrice(x.list), 0);
+            {cq.trim() ? (() => {
+              const q = cq.trim().toLowerCase();
+              const hits = [...upcomingCourses.map((c) => ({ c, tag: "هتبدأ", color: "#a78bfa" })), ...activeCourses.map((c) => ({ c, tag: "شغالة", color: "#22d3ee" }))].filter(({ c }) => (c.name || "").toLowerCase().includes(q) || (c.lectures || []).some((l) => (l.title || "").toLowerCase().includes(q)));
               return (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 border text-sm" style={{ clipPath: clip, borderColor: "rgba(226,232,240,0.35)", background: "rgba(226,232,240,0.06)", color: "#e2e8f0" }}>
-                  <span>الإجمالي ({op.map((x) => x.label).join(" + ")})</span>
-                  <span className="font-mono">{n} كورس{tot > 0 ? " · " + tot.toLocaleString("ar-EG") : ""}</span>
+                <div className="flex flex-col gap-3">
+                  <div className="text-xs px-1 text-slate-400">نتايج البحث ({hits.length})</div>
+                  {hits.length === 0 ? <div className="text-xs text-slate-500 text-center py-2">مفيش كورس بالاسم ده في هتبدأ أو شغالة.</div> : hits.map(({ c, tag, color }) => (
+                    <div key={c.id} className="flex flex-col gap-1">
+                      <span className="self-start text-[10px] px-2 py-0.5 border" style={{ clipPath: clip, borderColor: color + "88", color }}>{tag}</span>
+                      {renderCourse(c)}
+                    </div>
+                  ))}
                 </div>
               );
-            })()}
-            {secs.map(({ key, list, label, color }) =>
+            })() : secs.map(({ key, list, label, color }) =>
               openSec[key] ? (
                 <div key={key} className="flex flex-col gap-3">
                   <div className="text-xs px-1" style={{ color }}>{label} ({list.length}){sumPrice(list) > 0 ? " · " + sumPrice(list).toLocaleString("ar-EG") : ""}</div>
@@ -6187,7 +6197,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 ج
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 د
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
