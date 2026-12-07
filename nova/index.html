@@ -1288,7 +1288,7 @@ function AgencyTab({ projects = [], updateProjects }) {
             {projectId && (() => { const pr = projects.find((p) => p.id === projectId); return pr && brandFilled(pr.brand)
               ? <div className="text-[11px] text-emerald-300">ملف البراند ✓ هيتبعت مع المهمة</div>
               : <div className="text-[11px] text-amber-300">المشروع ده ملوش ملف براند. املاه من تاب المشاريع عشان الفريق يشتغل على البراند صح.</div>; })()}
-            <div className="text-[11px] text-slate-500">المدير بيستلم المهام الجديدة وطلبات التعديل مرة كل ساعة، وبعدين الفريق يشتغل على طول.</div>
+            <div className="text-[11px] text-slate-500">المدير بيستلم المهام الجديدة وطلبات التعديل مرة كل ساعة (من 9 الصبح لـ 2 بالليل)، وبعدين الفريق يشتغل على طول.</div>
           </div>
         )}
         {err && <div className="text-xs text-rose-400 mt-2">{err}</div>}
