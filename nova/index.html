@@ -1047,11 +1047,20 @@ function ProjectBrand({ project, onSave, onClose }) {
     </div>
   );
 }
+const AG_TPL_GROUPS = ["عقارات", "براندنج ومحتوى", "تدريب"];
 const AG_TEMPLATES = [
-  { name: "هوية + لوجو", title: "هوية ولوجو لـ ", brief: "اسم البراند: \nالمجال: \nالسوق: مصر / السعودية / الخليج\nالجمهور: \nالإحساس المطلوب (3 كلمات): \nألوان بتحبها أو بتكرهها: \nلوجوهات منافسين أو أمثلة عاجباك: \nالمطلوب: 5 أفكار لوجو + برومبتات صور لأقوى فكرتين\n\nالفريق المقترح: الباحث (لوجوهات المنافسين) ← مصمم اللوجوهات ← كاتب البرومبتات" },
-  { name: "حملة إطلاق مشروع عقاري", title: "حملة إطلاق مشروع ", brief: "اسم المشروع والمطوّر: \nالموقع: \nنوع الوحدات والمساحات: \nالأسعار ونظام السداد: \nالجمهور المستهدف: \nالميزانية الإعلانية الشهرية: \nالمنصات: Meta / TikTok / Snapchat\nميعاد الإطلاق: \nالمطلوب: بحث منافسين، خطة إعلانات بالميزانية، 5 سكريبتات فيديو بهوكس، اتجاه بصري\n\nالفريق المقترح: الباحث ← خبير الإعلانات + كاتب الهوكس + الكرييتيف" },
-  { name: "خطة محتوى أسبوع", title: "خطة محتوى أسبوع لـ ", brief: "البراند / الحساب: \nالمنصة: TikTok / Reels / Instagram\nالهدف: متابعين / ليدز / مبيعات / هيبة البراند\nعدد البوستات في الأسبوع: \nالمطلوب: أعمدة محتوى + كالندر 7 أيام + سكريبتات بهوكس\n\nالفريق المقترح: الباحث ← مدير الحسابات ← كاتب الهوكس" },
-  { name: "إعلان فيديو AI", title: "إعلان فيديو AI لـ ", brief: "المنتج أو المشروع: \nالرسالة الأساسية: \nالمدة: 15 / 30 ثانية\nالمنصة والمقاس: 9:16 لـ Reels و TikTok\nالأداة المفضلة: Veo / Kling / Runway / مش فارقة\nالمطلوب: سكريبت مقسّم مشاهد + برومبت فيديو لكل مشهد + كابشن\n\nالفريق المقترح: كاتب الهوكس ← كاتب البرومبتات" },
+  { group: "عقارات", name: "حملة إطلاق مشروع عقاري", title: "حملة إطلاق مشروع ", brief: "اسم المشروع والمطوّر: \nالموقع: \nنوع الوحدات والمساحات: \nالأسعار ونظام السداد: \nالجمهور المستهدف: \nالميزانية الإعلانية الشهرية: \nالمنصات: Meta / TikTok / Snapchat\nميعاد الإطلاق: \nالمطلوب: بحث منافسين، خطة إعلانات بالميزانية، 5 سكريبتات فيديو بهوكس، اتجاه بصري\n\nالفريق المقترح: الباحث ← خبير الإعلانات + كاتب الهوكس + الكرييتيف" },
+  { group: "عقارات", name: "إعلانات ممولة لمشروع", title: "إعلانات ممولة لـ ", brief: "اسم المشروع: \nالموقع وأقوى ميزة فيه: \nالسعر ونظام السداد: \nالجمهور (مصر / السعودية / الخليج، السن، الدخل): \nالميزانية الشهرية: \nالمنصات: Meta / Snapchat / TikTok\nالهدف: Leads / رسايل واتساب / زيارات للموقع\nالمطلوب: 3 زوايا إعلان (هوك + سكريبت + كابشن لكل زاوية) + الاستهداف + تقسيم الميزانية على المنصات + إزاي نقيس النجاح\n\nالفريق المقترح: كاتب الهوكس + خبير الإعلانات" },
+  { group: "عقارات", name: "ردود واتساب ومتابعة Leads", title: "ردود ومتابعة Leads لـ ", brief: "المشروع أو الخدمة: \nالسعر ونظام السداد: \nأكتر أسئلة واعتراضات بتيجي من العملاء: \nاللهجة: مصري / سعودي / خليجي\nالمطلوب:\n- رسالة أول تواصل بعد ما العميل يسيب بياناته\n- ردود جاهزة على: السعر كام؟ / غالي / هفكر / فين الموقع بالظبط؟\n- رسايل متابعة بعد يومين وبعد أسبوع\n- سكريبت مكالمة أول تليفون (دقيقتين)\n\nالفريق المقترح: كاتب الهوكس ← مدير الحسابات" },
+  { group: "عقارات", name: "دراسة منافسين لمنطقة", title: "دراسة منافسين في ", brief: "المنطقة: \nنوع الوحدات: سكني / تجاري / إداري / فيلات\nالمنافسين اللي تعرفهم: \nالمشروع بتاعنا (لو موجود): \nالمطلوب: أسعار المتر وأنظمة السداد عند المنافسين (بمصادر)، تحليل إعلاناتهم ومحتواهم، نقط ضعفهم، والفرصة اللي نقدر ندخل منها\n\nالفريق المقترح: الباحث ← خبير الإعلانات" },
+  { group: "عقارات", name: "فيديو جولة في وحدة", title: "فيديو جولة في ", brief: "المشروع والوحدة: \nالمساحة وأهم المميزات (فيو، تشطيب، حمام سباحة...): \nمين هيصوّر: أنا بالموبايل / مصوّر / فيديو AI\nالمدة: 30 / 60 ثانية\nالمنصة: Reels / TikTok\nالمطلوب: هوك أول 3 ثواني، سكريبت مقسّم مشاهد، لقطات التصوير لكل مشهد، خطة مونتاج (قطعات، موسيقى، نص على الشاشة)، كابشن\n\nالفريق المقترح: كاتب الهوكس ← المونتير" },
+  { group: "براندنج ومحتوى", name: "هوية + لوجو", title: "هوية ولوجو لـ ", brief: "اسم البراند: \nالمجال: \nالسوق: مصر / السعودية / الخليج\nالجمهور: \nالإحساس المطلوب (3 كلمات): \nألوان بتحبها أو بتكرهها: \nلوجوهات منافسين أو أمثلة عاجباك: \nالمطلوب: 5 أفكار لوجو + برومبتات صور لأقوى فكرتين\n\nالفريق المقترح: الباحث (لوجوهات المنافسين) ← مصمم اللوجوهات ← كاتب البرومبتات" },
+  { group: "براندنج ومحتوى", name: "إعادة براندنج حساب", title: "إعادة براندنج حساب ", brief: "الحساب (لينك أو اسم): \nالمنصات: \nإيه اللي مش عاجبك في الحساب دلوقتي: \nالجمهور اللي عايز توصله: \nحسابات عاجبك شكلها: \nالمطلوب: تحليل الحساب الحالي، Positioning جديد، اتجاه بصري (ألوان + خطوط + ستايل)، Bio جديد، 4 أعمدة محتوى\n\nالفريق المقترح: الباحث ← الكرييتيف + مدير الحسابات" },
+  { group: "براندنج ومحتوى", name: "برسونال براند لعميل", title: "برسونال براند لـ ", brief: "اسم الشخص ومجاله: \nخبرته وأهم إنجازاته: \nالجمهور اللي عايز يوصله: \nالمنصات: TikTok / Reels / LinkedIn\nهيظهر بنفسه في الفيديوهات؟ أيوه / لأ\nالمطلوب: Positioning في جملة، Bio لكل منصة، 4 أعمدة محتوى، 5 فيديوهات تعريفية بهوكس\n\nالفريق المقترح: الباحث ← مدير الحسابات ← كاتب الهوكس" },
+  { group: "براندنج ومحتوى", name: "خطة محتوى أسبوع", title: "خطة محتوى أسبوع لـ ", brief: "البراند / الحساب: \nالمنصة: TikTok / Reels / Instagram\nالهدف: متابعين / ليدز / مبيعات / هيبة البراند\nعدد البوستات في الأسبوع: \nالمطلوب: أعمدة محتوى + كالندر 7 أيام + سكريبتات بهوكس\n\nالفريق المقترح: الباحث ← مدير الحسابات ← كاتب الهوكس" },
+  { group: "براندنج ومحتوى", name: "بوستات صور بالـ AI", title: "بوستات صور AI لـ ", brief: "البراند أو المشروع: \nعدد البوستات: \nالمنصة والمقاس: Instagram 4:5 / Story 9:16\nالستايل: واقعي فخم / 3D / مينيمال / سينمائي\nالأداة المفضلة: Midjourney / Flux / GPT Image / مش فارقة\nالمطلوب: فكرة كل بوست، برومبت صورة جاهز للنسخ، الكابشن، والكلام اللي هيتحط على الصورة بعدين في Canva\n\nالفريق المقترح: الكرييتيف ← كاتب البرومبتات" },
+  { group: "براندنج ومحتوى", name: "إعلان فيديو AI", title: "إعلان فيديو AI لـ ", brief: "المنتج أو المشروع: \nالرسالة الأساسية: \nالمدة: 15 / 30 ثانية\nالمنصة والمقاس: 9:16 لـ Reels و TikTok\nالأداة المفضلة: Veo / Kling / Runway / مش فارقة\nالمطلوب: سكريبت مقسّم مشاهد + برومبت فيديو لكل مشهد + كابشن\n\nالفريق المقترح: كاتب الهوكس ← كاتب البرومبتات" },
+  { group: "تدريب", name: "كورس أو ورشة", title: "إطلاق كورس ", brief: "اسم الكورس أو الورشة: \nالموضوع والمستوى: مبتدئ / متوسط / متقدم\nأونلاين ولا حضوري، والمدة: \nالسعر: \nالجمهور: \nالمطلوب: محاور الكورس (محور لكل جلسة)، صفحة بيع (عنوان + مشكلة + وعد + المحتوى + سعر + CTA)، 5 فيديوهات ترويج بهوكس، رسالة تذكير قبل الميعاد\n\nالفريق المقترح: مدير الحسابات ← كاتب الهوكس" },
 ];
 const AG_TPL_KEY = "jarvis:agency-templates:v1";
 
@@ -1152,6 +1161,11 @@ function AgencyTab({ projects = [], updateProjects }) {
   useEffect(() => { (async () => { try { const r = await window.storage.get(AG_TPL_KEY); if (r) setMyTpls(JSON.parse(r.value) || []); } catch (e) { /* offline */ } })(); }, []);
   const saveTpls = (next) => { setMyTpls(next); window.storage.set(AG_TPL_KEY, JSON.stringify(next)).catch(() => {}); };
   const useTpl = (t) => { setTitle(t.title || ""); setBrief(t.brief || ""); };
+  const [tplPick, setTplPick] = useState("");
+  const [tplNaming, setTplNaming] = useState(false);
+  const [tplName, setTplName] = useState("");
+  const pickTpl = (v) => { setTplPick(v); if (!v) return; const [kind, i] = v.split(":"); const t = kind === "b" ? AG_TEMPLATES[+i] : myTpls[+i]; if (t) useTpl(t); };
+  const saveTplNow = () => { const n = (tplName || title).trim().slice(0, 40); if (!n || !title.trim()) return; const next = [...myTpls.filter((t) => t.name !== n), { name: n, title: title.trim(), brief }]; saveTpls(next); setTplNaming(false); setTplName(""); setTplPick("m:" + next.findIndex((t) => t.name === n)); };
 
   const loadAll = useCallback(async () => {
     const [a, t] = await Promise.all([
@@ -1256,17 +1270,31 @@ function AgencyTab({ projects = [], updateProjects }) {
         </div>
         {showAgents ? <AgencyAgents agents={agents} reload={loadAll} /> : (
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap gap-1.5 items-center">
-              <span className="text-[11px] text-slate-500">قوالب:</span>
-              {AG_TEMPLATES.map((t) => <button key={t.name} onClick={() => useTpl(t)} className="text-[11px] px-2.5 py-1.5 border text-slate-200" style={{ clipPath: clip, borderColor: "rgba(251,146,60,0.4)", background: "rgba(251,146,60,0.06)" }}>{t.name}</button>)}
-              {myTpls.map((t, i) => (
-                <span key={t.name + i} className="flex items-center border" style={{ clipPath: clip, borderColor: "rgba(34,211,238,0.4)", background: "rgba(34,211,238,0.06)" }}>
-                  <button onClick={() => useTpl(t)} className="text-[11px] px-2.5 py-1.5 text-cyan-100">{t.name}</button>
-                  <button onClick={() => saveTpls(myTpls.filter((_, j) => j !== i))} className="px-1.5 text-slate-500 hover:text-rose-400" aria-label={"امسح قالب " + t.name}><X size={12} /></button>
-                </span>
-              ))}
-              {title.trim() && !myTpls.some((t) => t.title === title.trim()) && <button onClick={() => saveTpls([...myTpls, { name: title.trim().slice(0, 30), title: title.trim(), brief }])} className="text-[11px] px-2.5 py-1.5 border border-dashed text-slate-400" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.4)" }}>+ احفظ كقالب</button>}
+            <div className="flex flex-wrap gap-2 items-center">
+              <select value={tplPick} onChange={(e) => pickTpl(e.target.value)} className="flex-1 min-w-[200px] bg-slate-900/80 border px-3 py-2 text-base text-slate-100" style={{ borderColor: "rgba(251,146,60,0.45)" }} aria-label="اختار قالب">
+                <option value="">اختار قالب جاهز…</option>
+                {AG_TPL_GROUPS.map((g) => (
+                  <optgroup key={g} label={g}>
+                    {AG_TEMPLATES.map((t, i) => (t.group === g ? <option key={i} value={"b:" + i}>{t.name}</option> : null))}
+                  </optgroup>
+                ))}
+                {myTpls.length > 0 && (
+                  <optgroup label="قوالبي">
+                    {myTpls.map((t, i) => <option key={i} value={"m:" + i}>{t.name}</option>)}
+                  </optgroup>
+                )}
+              </select>
+              {tplPick.startsWith("m:") && <button onClick={() => { const i = +tplPick.split(":")[1]; saveTpls(myTpls.filter((_, j) => j !== i)); setTplPick(""); }} className="text-xs px-3 py-2 border text-rose-300" style={{ clipPath: clip, borderColor: "rgba(251,113,133,0.45)" }}>امسح القالب ده</button>}
+              {!tplNaming && <button onClick={() => { setTplNaming(true); setTplName(title.trim().slice(0, 40)); }} disabled={!title.trim()} title={title.trim() ? "" : "اكتب عنوان وبريف الأول"} className="text-xs px-3 py-2 border border-dashed text-slate-300 disabled:opacity-40" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.45)" }}>+ احفظ كقالب</button>}
             </div>
+            {tplNaming && (
+              <div className="flex flex-wrap gap-2 items-center">
+                <input value={tplName} onChange={(e) => setTplName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveTplNow()} placeholder="اسم القالب" className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100" autoFocus />
+                <button onClick={saveTplNow} className="text-xs px-4 py-2 bg-orange-500 text-white" style={{ clipPath: clip }}>حفظ القالب</button>
+                <button onClick={() => setTplNaming(false)} className="text-xs px-3 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>إلغاء</button>
+                <span className="w-full text-[11px] text-slate-500">بيحفظ العنوان والبريف المكتوبين دلوقتي. عشان تعمل قالب جديد من الصفر: اكتب العنوان والأسئلة في البريف، وبعدين احفظ.</span>
+              </div>
+            )}
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="عنوان المهمة: مثلًا حملة إطلاق مشروع في الشيخ زايد" className={inputCls} />
             <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} placeholder="التفاصيل: الهدف، الجمهور، المنصات، الميزانية، أي حاجة المدير لازم يعرفها" className={inputCls} />
             <div className="flex flex-wrap gap-2">
