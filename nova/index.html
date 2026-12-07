@@ -828,7 +828,7 @@ function AgencyAgents({ agents, reload }) {
   );
 }
 
-function AgencyTab({ clients }) {
+function AgencyTab({ projects = [], updateProjects }) {
   const [agents, setAgents] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [jobs, setJobs] = useState([]);
@@ -836,7 +836,8 @@ function AgencyTab({ clients }) {
   const [sel, setSel] = useState(() => { try { return localStorage.getItem("nova:agencyTask") || null; } catch (e) { return null; } });
   const [title, setTitle] = useState("");
   const [brief, setBrief] = useState("");
-  const [clientId, setClientId] = useState("");
+  const [projectId, setProjectId] = useState("");
+  const [ptaskId, setPtaskId] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [showAgents, setShowAgents] = useState(false);
@@ -879,16 +880,18 @@ function AgencyTab({ clients }) {
   const send = async () => {
     if (!title.trim()) return;
     setBusy(true); setErr("");
-    const c = clients.find((x) => x.id === clientId);
+    const pr = projects.find((x) => x.id === projectId);
+    const pt = pr ? (pr.tasks || []).find((x) => x.id === ptaskId) : null;
     const { data, error } = await supabase.from("agency_tasks").insert({
       title: title.trim(), brief: brief.trim(),
-      client_name: c ? c.name : null,
-      client_context: c ? [c.service && `الخدمة: ${c.service}`, c.notes && `ملاحظات: ${c.notes}`].filter(Boolean).join("\n") : null,
+      client_name: pr ? pr.name : null,
+      client_context: pr ? [`المشروع: ${pr.name}`, pt && `التاسك الأصلي: ${pt.text}`, pt && pt.note && `ملاحظات التاسك: ${pt.note}`].filter(Boolean).join("\n") : null,
     }).select().single();
     setBusy(false);
     if (error) { setErr(error.message); return; }
     await supabase.from("agency_events").insert({ task_id: data.id, agent_slug: "manager", message: "المهمة وصلت للمدير" });
-    setTitle(""); setBrief(""); setClientId(""); setSel(data.id); loadAll();
+    if (pt && updateProjects) updateProjects(projects.map((x) => (x.id === pr.id ? { ...x, tasks: (x.tasks || []).map((t) => (t.id === pt.id ? { ...t, agencyTaskId: data.id } : t)) } : x)));
+    setTitle(""); setBrief(""); setProjectId(""); setPtaskId(""); setSel(data.id); loadAll();
   };
   const setTaskStatus = (status) => supabase.from("agency_tasks").update({ status }).eq("id", task.id);
   const afterApprove = async (ids) => {
@@ -936,10 +939,19 @@ function AgencyTab({ clients }) {
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="عنوان المهمة: مثلًا حملة إطلاق مشروع في الشيخ زايد" className={inputCls} />
             <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} placeholder="التفاصيل: الهدف، الجمهور، المنصات، الميزانية، أي حاجة المدير لازم يعرفها" className={inputCls} />
             <div className="flex flex-wrap gap-2">
-              <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
-                <option value="">من غير عميل</option>
-                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setPtaskId(""); }} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
+                <option value="">من غير مشروع</option>
+                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
+              {projectId && (() => {
+                const open = ((projects.find((p) => p.id === projectId) || {}).tasks || []).filter((t) => !t.done && !t.agencyTaskId);
+                return (
+                  <select value={ptaskId} onChange={(e) => { const id = e.target.value; setPtaskId(id); const t = open.find((x) => x.id === id); if (t) setTitle(t.text); }} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
+                    <option value="">{open.length ? "اختار تاسك من المشروع (اختياري)" : "مفيش تاسكات مفتوحة في المشروع ده"}</option>
+                    {open.map((t) => <option key={t.id} value={t.id}>{t.text}</option>)}
+                  </select>
+                );
+              })()}
               <button onClick={send} disabled={busy || !title.trim()} className="flex items-center gap-1 px-5 py-2 bg-orange-500 text-white disabled:opacity-40" style={{ clipPath: clip }}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} ابعت للمدير</button>
             </div>
             <div className="text-[11px] text-slate-500">المدير بيستلم المهام الجديدة وطلبات التعديل مرة كل ساعة، وبعدين الفريق يشتغل على طول.</div>
@@ -1424,6 +1436,11 @@ function TaskItem({ task, project, appointments, onToggle, onDelete, onEdit, onA
         </button>
         <div className="flex-1 min-w-0">
           <div className={`text-sm text-slate-100 ${task.done ? "line-through" : ""}`}>{task.text}</div>
+          {task.agencyTaskId && !task.done && (
+            <div className="inline-flex items-center gap-1 text-[10px] mt-1 px-2 py-0.5 text-orange-300" style={{ border: "1px solid rgba(251,146,60,0.4)", background: "rgba(251,146,60,0.1)" }}>
+              <Sparkles size={10} /> مع فريق Nova Company
+            </div>
+          )}
           {task.time && (
             <div className="text-[11px] text-slate-400 flex items-center gap-1 mt-0.5">
               <Clock3 size={11} /> {task.time}
@@ -6349,6 +6366,33 @@ function App() {
     else if (doneCount(next) > doneCount(prev)) pushUndo(`اتعلّم "خلصان" في ${label}`, restore);
   };
   const updateProjects = (next) => { trackUndo("المشاريع", projects, next, setProjects, KEYS.projects); setProjects(next); persist(KEYS.projects, next); };
+  // Sync project tasks sent to Nova Company: close them when the team delivers, unlink if cancelled/deleted
+  const projectsRef = useRef(projects); projectsRef.current = projects;
+  useEffect(() => {
+    if (!loaded) return;
+    const sync = async () => {
+      const cur = projectsRef.current;
+      const ids = [];
+      cur.forEach((p) => (p.tasks || []).forEach((t) => { if (t.agencyTaskId && !t.done) ids.push(t.agencyTaskId); }));
+      if (!ids.length) return;
+      const { data, error } = await supabase.from("agency_tasks").select("id,status").in("id", ids);
+      if (error || !data) return;
+      const st = Object.fromEntries(data.map((r) => [r.id, r.status]));
+      let changed = false;
+      const next = cur.map((p) => ({ ...p, tasks: (p.tasks || []).map((t) => {
+        if (!t.agencyTaskId || t.done) return t;
+        const s = st[t.agencyTaskId];
+        if (s === "done") { changed = true; return { ...t, done: true }; }
+        if (s === undefined || s === "cancelled") { changed = true; const { agencyTaskId, ...rest } = t; return rest; }
+        return t;
+      }) }));
+      if (changed) { setProjects(next); persist(KEYS.projects, next); }
+    };
+    sync();
+    const ch = supabase.channel("projects-agency-sync").on("postgres_changes", { event: "*", schema: "public", table: "agency_tasks" }, () => sync()).subscribe();
+    const iv = setInterval(sync, 300000);
+    return () => { supabase.removeChannel(ch); clearInterval(iv); };
+  }, [loaded]);
   const updateCourses = (next) => { trackUndo("الكورسات", courses, next, setCourses, KEYS.courses); setCourses(next); persist(KEYS.courses, next); };
   const updateAccounts = (next) => { trackUndo("الحسابات", accounts, next, setAccounts, KEYS.accounts); setAccounts(next); persist(KEYS.accounts, next); };
   const updateDaily = (next) => { setDaily(next); persist(KEYS.daily, next); };
@@ -6564,7 +6608,7 @@ function App() {
           )}
           {tab === "workout" && <WorkoutTab workout={workout} updateWorkout={updateWorkout} />}
           {tab === "clients" && <ClientsTab clients={clients} updateClients={updateClients} addAccountEntry={addAccountEntry} removeAccountEntry={removeAccountEntry} />}
-          {tab === "agency" && <AgencyTab clients={clients} />}
+          {tab === "agency" && <AgencyTab projects={projects} updateProjects={updateProjects} />}
           {tab === "nova" && (
             <NovaTab
               accounts={accounts}
