@@ -845,6 +845,7 @@ function createAgCamera(svg, onTick) {
       const a = A[k]; if (a.mgr) continue;
       const js = jobs.filter((j) => j.agent_slug === k);
       const st = js.length ? ["working", "revision", "review", "queued", "approved"].find((o) => js.some((j) => j.status === o)) : null;
+      if (k === AG_QA) { setSt(a, "بيراجع أي تسليم", "#6ee7b7"); continue; }
       if (!st) { a.g.setAttribute("opacity", 0.45); setSt(a, jobs.length ? "مش مطلوب المرة دي" : "فاضي", "#475569"); continue; }
       const m = AG_JOB_ST[st]; setSt(a, m.label, m.color); vis(a.df, 1);
       if (st === "working" || st === "revision") { on(a, true); say(a, "", true); }
@@ -870,6 +871,15 @@ function createAgCamera(svg, onTick) {
     const k = ev.agent_slug, msg = ev.message || "", jobs = (D && D.jobs) || [], m = M(), a = A[k];
     if (onTick) onTick(ev);
     if (!m) return;
+    const Q = A[AG_QA];
+    const named = () => { let best = null; for (const kk of order) { const x = A[kk]; if (x.mgr || kk === AG_QA || !x.name) continue; if (msg.includes(x.name) && (!best || x.name.length > best.name.length)) best = x; } return best; };
+    const nextOf = (kk) => { const n = jobs.find((j) => (j.depends_on || []).includes(kk) && j.agent_slug !== kk && A[j.agent_slug]); return n ? A[n.agent_slug] : m; };
+    if (Q && k === AG_QA) {
+      const t = named();
+      if (/رجّع|رجع/.test(msg) && t) { vis(Q.carry, 1); vis(Q.df, 0); say(Q, ""); await visit(Q, t); chk(g); vis(Q.carry, 0); vis(t.df, 1); say(Q, "عدّل ده"); await wait(700); chk(g); say(Q, ""); await home(Q); chk(g); on(t, true); say(t, "", true); setSt(t, "بيعدّل حسب المراجع", "#22d3ee"); return; }
+      if (/عدّى|عدى/.test(msg) && t) { const sc = (msg.match(/(\d+)\s*\/\s*10/) || [])[1]; const to = nextOf(t.slug); vis(Q.carry, 1); vis(Q.df, 0); on(Q, false); say(Q, sc ? sc + "/10 ✓" : "✓"); await wait(700); chk(g); say(Q, ""); await visit(Q, to); chk(g); vis(Q.carry, 0); vis(to.df, 1); say(Q, "اتفضل"); await wait(500); chk(g); say(Q, ""); await home(Q); chk(g); return; }
+      on(Q, true); say(Q, "", true); setSt(Q, "بيراجع" + (t ? " شغل " + t.name : ""), "#fbbf24"); await wait(1300); chk(g); return;
+    }
     if (/فهد وافق على الشغل كله/.test(msg)) { say(m, "هجهّز النسخة النهائية"); on(m, true); await wait(1600); chk(g); on(m, false); say(m, ""); return; }
     if (/فهد وافق/.test(msg) && a) { say(a, "اتوافق ✓"); setSt(a, AG_JOB_ST.approved.label, AG_JOB_ST.approved.color); await wait(1200); chk(g); return; }
     if (/طلب تعديل/.test(msg) && a) { await flyFile([[56, corr0], [a.x, a.curCorr], [a.x + 50, a.y - 60]]); chk(g); vis(a.df, 1); say(a, "هعدّل"); setSt(a, AG_JOB_ST.revision.label, AG_JOB_ST.revision.color); await wait(1200); chk(g); return; }
@@ -883,8 +893,7 @@ function createAgCamera(svg, onTick) {
     }
     if (/بدأ|بيعدّل|يعدل/.test(msg) && a) { a.g.setAttribute("opacity", 1); vis(a.df, 1); on(a, true); say(a, "", true); setSt(a, AG_JOB_ST.working.label, AG_JOB_ST.working.color); await wait(1300); chk(g); return; }
     if (/سلّم|سلم/.test(msg) && a && !a.mgr) {
-      const next = jobs.find((j) => (j.depends_on || []).includes(k) && j.agent_slug !== k && A[j.agent_slug]);
-      const to = next ? A[next.agent_slug] : m;
+      const to = Q ? Q : nextOf(k);
       on(a, false); vis(a.carry, 1); vis(a.df, 0); say(a, ""); setSt(a, "بيسلّم", "#fb923c");
       await visit(a, to); chk(g); vis(a.carry, 0); vis(to.df, 1); say(a, "اتفضل"); await wait(600); chk(g); say(a, "");
       await home(a); chk(g); say(a, "خلصت ✓"); setSt(a, AG_JOB_ST.review.label, AG_JOB_ST.review.color); return;
@@ -962,6 +971,7 @@ function AgencyJob({ job, agent, onApprove, onRevise, defaultOpen = true }) {
         <span className="text-sm text-slate-100 shrink-0">{agent ? agent.name : job.agent_slug}</span>
         <span className="text-xs text-slate-400 truncate flex-1">{job.title}</span>
         {job.revision_count > 0 && <span className="text-[10px] text-cyan-300 shrink-0">تعديل {job.revision_count}</span>}
+        {job.qa_score != null && <span className="text-[10px] px-1.5 py-0.5 border shrink-0" style={{ color: job.qa_score >= 8 ? "#34d399" : job.qa_score >= 7 ? "#fbbf24" : "#fb7185", borderColor: "currentColor" }}>الجودة {job.qa_score}/10</span>}
         <span className="text-[11px] shrink-0" style={{ color: st.color }}>{st.label}</span>
         {open ? <ChevronUp size={16} className="text-slate-500 shrink-0" /> : <ChevronDown size={16} className="text-slate-500 shrink-0" />}
       </button>
@@ -969,6 +979,7 @@ function AgencyJob({ job, agent, onApprove, onRevise, defaultOpen = true }) {
         <div className="px-3 pb-3 border-t" style={{ borderColor: "rgba(148,163,184,0.12)" }}>
           <details className="mt-2 text-xs text-slate-400"><summary className="cursor-pointer">التعليمات اللي المدير إداهاله</summary><div className="whitespace-pre-wrap mt-1">{job.instructions}</div></details>
           {job.feedback && job.status !== "approved" && <div className="mt-2 text-xs text-cyan-300">طلب التعديل: {job.feedback}</div>}
+          {job.qa_notes && <details className="mt-2 text-xs text-emerald-200/90"><summary className="cursor-pointer">ملاحظات مراجع الجودة{job.qa_rounds > 0 ? " (رجّعه مرة واتعدّل)" : ""}</summary><div className="mt-1"><AgMarkdown text={job.qa_notes} /></div></details>}
           {job.output ? <div className="mt-3"><AgMarkdown text={job.output} /></div> : <div className="mt-3 text-xs text-slate-500">لسه مسلّمش.</div>}
           {job.output && (
             <div className="flex flex-wrap gap-2 mt-3">
@@ -988,6 +999,61 @@ function AgencyJob({ job, agent, onApprove, onRevise, defaultOpen = true }) {
     </div>
   );
 }
+
+const AG_QA = "quality-reviewer";
+const BRAND_MARKETS = ["مصر", "السعودية", "الإمارات", "الخليج كله", "مصر والخليج"];
+const BRAND_FIELDS = [
+  { k: "brand", label: "اسم البراند", ph: "مثلًا: نوفا للتطوير العقاري" },
+  { k: "field", label: "المجال والمنتج", ph: "إيه اللي بتبيعه بالظبط، وبكام تقريبًا" },
+  { k: "market", label: "السوق", select: BRAND_MARKETS },
+  { k: "audience", label: "الجمهور", ph: "مين بيشتري: السن، الدخل، بيهتم بإيه، بيخاف من إيه", rows: 2 },
+  { k: "tone", label: "النبرة واللهجة", ph: "مثلًا: Premium واثقة، مصري حديث، من غير مبالغة" },
+  { k: "usp", label: "أقوى ميزة (الـ Positioning)", ph: "ليه يختاروك إنت مش المنافس", rows: 2 },
+  { k: "colors", label: "الألوان", ph: "#0B1F3A, #C8A24A" },
+  { k: "competitors", label: "المنافسين", ph: "أسماء أو حسابات" },
+  { k: "donts", label: "ممنوعات", ph: "كلمات أو أفكار أو ستايلات ما تتعملش", rows: 2 },
+  { k: "notes", label: "ملاحظات تانية", ph: "أي حاجة الفريق لازم يعرفها", rows: 2 },
+];
+const brandFilled = (b) => !!b && BRAND_FIELDS.some((f) => (b[f.k] || "").trim());
+function brandToText(b) {
+  if (!brandFilled(b)) return "";
+  return ["## ملف البراند (لازم الفريق كله يلتزم بيه)", ...BRAND_FIELDS.filter((f) => (b[f.k] || "").trim()).map((f) => `- ${f.label}: ${b[f.k].trim()}`)].join("\n");
+}
+function ProjectBrand({ project, onSave, onClose }) {
+  const [d, setD] = useState(() => ({ market: "مصر", ...(project.brand || {}) }));
+  const cls = "w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500";
+  return (
+    <div className="border p-3 flex flex-col gap-2" style={{ clipPath: clipBig, borderColor: "rgba(251,146,60,0.45)", background: "rgba(15,23,42,0.7)" }}>
+      <div className="text-sm text-orange-300">ملف البراند</div>
+      <div className="text-[11px] text-slate-400">بيتبعت تلقائي مع أي مهمة لـ Nova Company من المشروع ده.</div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {BRAND_FIELDS.map((f) => (
+          <label key={f.k} className={"flex flex-col gap-1 text-xs text-slate-300" + (f.rows ? " sm:col-span-2" : "")}>
+            {f.label}
+            {f.select ? (
+              <select value={d[f.k] || ""} onChange={(e) => setD({ ...d, [f.k]: e.target.value })} className={cls}>{f.select.map((o) => <option key={o}>{o}</option>)}</select>
+            ) : f.rows ? (
+              <textarea rows={f.rows} value={d[f.k] || ""} onChange={(e) => setD({ ...d, [f.k]: e.target.value })} placeholder={f.ph} className={cls} />
+            ) : (
+              <input value={d[f.k] || ""} onChange={(e) => setD({ ...d, [f.k]: e.target.value })} placeholder={f.ph} className={cls} />
+            )}
+          </label>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <button onClick={() => onSave(d)} className="text-xs px-4 py-2 bg-orange-500 text-white" style={{ clipPath: clip }}>حفظ</button>
+        <button onClick={onClose} className="text-xs px-4 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>إلغاء</button>
+      </div>
+    </div>
+  );
+}
+const AG_TEMPLATES = [
+  { name: "هوية + لوجو", title: "هوية ولوجو لـ ", brief: "اسم البراند: \nالمجال: \nالسوق: مصر / السعودية / الخليج\nالجمهور: \nالإحساس المطلوب (3 كلمات): \nألوان بتحبها أو بتكرهها: \nلوجوهات منافسين أو أمثلة عاجباك: \nالمطلوب: 5 أفكار لوجو + برومبتات صور لأقوى فكرتين\n\nالفريق المقترح: الباحث (لوجوهات المنافسين) ← مصمم اللوجوهات ← كاتب البرومبتات" },
+  { name: "حملة إطلاق مشروع عقاري", title: "حملة إطلاق مشروع ", brief: "اسم المشروع والمطوّر: \nالموقع: \nنوع الوحدات والمساحات: \nالأسعار ونظام السداد: \nالجمهور المستهدف: \nالميزانية الإعلانية الشهرية: \nالمنصات: Meta / TikTok / Snapchat\nميعاد الإطلاق: \nالمطلوب: بحث منافسين، خطة إعلانات بالميزانية، 5 سكريبتات فيديو بهوكس، اتجاه بصري\n\nالفريق المقترح: الباحث ← خبير الإعلانات + كاتب الهوكس + الكرييتيف" },
+  { name: "خطة محتوى أسبوع", title: "خطة محتوى أسبوع لـ ", brief: "البراند / الحساب: \nالمنصة: TikTok / Reels / Instagram\nالهدف: متابعين / ليدز / مبيعات / هيبة البراند\nعدد البوستات في الأسبوع: \nالمطلوب: أعمدة محتوى + كالندر 7 أيام + سكريبتات بهوكس\n\nالفريق المقترح: الباحث ← مدير الحسابات ← كاتب الهوكس" },
+  { name: "إعلان فيديو AI", title: "إعلان فيديو AI لـ ", brief: "المنتج أو المشروع: \nالرسالة الأساسية: \nالمدة: 15 / 30 ثانية\nالمنصة والمقاس: 9:16 لـ Reels و TikTok\nالأداة المفضلة: Veo / Kling / Runway / مش فارقة\nالمطلوب: سكريبت مقسّم مشاهد + برومبت فيديو لكل مشهد + كابشن\n\nالفريق المقترح: كاتب الهوكس ← كاتب البرومبتات" },
+];
+const AG_TPL_KEY = "jarvis:agency-templates:v1";
 
 const AG_ICONS = ["🧠","🔍","✍️","🎯","🎨","🎬","📈","📣","💼","🤖","👑","⚡"];
 const agIsImg = (v) => typeof v === "string" && /^(data:image\/|https:\/\/)/.test(v);
@@ -1078,6 +1144,10 @@ function AgencyTab({ projects = [], updateProjects }) {
   const [loaded, setLoaded] = useState(false);
   const [jobsOpen, setJobsOpen] = useState(() => { try { return localStorage.getItem("nova:agencyJobsOpen") !== "0"; } catch (e) { return true; } });
   const [jobsOpenV, setJobsOpenV] = useState(0);
+  const [myTpls, setMyTpls] = useState([]);
+  useEffect(() => { (async () => { try { const r = await window.storage.get(AG_TPL_KEY); if (r) setMyTpls(JSON.parse(r.value) || []); } catch (e) { /* offline */ } })(); }, []);
+  const saveTpls = (next) => { setMyTpls(next); window.storage.set(AG_TPL_KEY, JSON.stringify(next)).catch(() => {}); };
+  const useTpl = (t) => { setTitle(t.title || ""); setBrief(t.brief || ""); };
 
   const loadAll = useCallback(async () => {
     const [a, t] = await Promise.all([
@@ -1121,7 +1191,7 @@ function AgencyTab({ projects = [], updateProjects }) {
     const { data, error } = await supabase.from("agency_tasks").insert({
       title: title.trim(), brief: brief.trim(),
       client_name: pr ? pr.name : null,
-      client_context: pr ? [`المشروع: ${pr.name}`, pt && `التاسك الأصلي: ${pt.text}`, pt && pt.note && `ملاحظات التاسك: ${pt.note}`].filter(Boolean).join("\n") : null,
+      client_context: pr ? [`المشروع: ${pr.name}`, pt && `التاسك الأصلي: ${pt.text}`, pt && pt.note && `ملاحظات التاسك: ${pt.note}`, brandToText(pr.brand)].filter(Boolean).join("\n") : null,
     }).select().single();
     setBusy(false);
     if (error) { setErr(error.message); return; }
@@ -1172,6 +1242,17 @@ function AgencyTab({ projects = [], updateProjects }) {
         </div>
         {showAgents ? <AgencyAgents agents={agents} reload={loadAll} /> : (
           <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap gap-1.5 items-center">
+              <span className="text-[11px] text-slate-500">قوالب:</span>
+              {AG_TEMPLATES.map((t) => <button key={t.name} onClick={() => useTpl(t)} className="text-[11px] px-2.5 py-1.5 border text-slate-200" style={{ clipPath: clip, borderColor: "rgba(251,146,60,0.4)", background: "rgba(251,146,60,0.06)" }}>{t.name}</button>)}
+              {myTpls.map((t, i) => (
+                <span key={t.name + i} className="flex items-center border" style={{ clipPath: clip, borderColor: "rgba(34,211,238,0.4)", background: "rgba(34,211,238,0.06)" }}>
+                  <button onClick={() => useTpl(t)} className="text-[11px] px-2.5 py-1.5 text-cyan-100">{t.name}</button>
+                  <button onClick={() => saveTpls(myTpls.filter((_, j) => j !== i))} className="px-1.5 text-slate-500 hover:text-rose-400" aria-label={"امسح قالب " + t.name}><X size={12} /></button>
+                </span>
+              ))}
+              {title.trim() && !myTpls.some((t) => t.title === title.trim()) && <button onClick={() => saveTpls([...myTpls, { name: title.trim().slice(0, 30), title: title.trim(), brief }])} className="text-[11px] px-2.5 py-1.5 border border-dashed text-slate-400" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.4)" }}>+ احفظ كقالب</button>}
+            </div>
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="عنوان المهمة: مثلًا حملة إطلاق مشروع في الشيخ زايد" className={inputCls} />
             <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} placeholder="التفاصيل: الهدف، الجمهور، المنصات، الميزانية، أي حاجة المدير لازم يعرفها" className={inputCls} />
             <div className="flex flex-wrap gap-2">
@@ -1190,6 +1271,9 @@ function AgencyTab({ projects = [], updateProjects }) {
               })()}
               <button onClick={send} disabled={busy || !title.trim()} className="flex items-center gap-1 px-5 py-2 bg-orange-500 text-white disabled:opacity-40" style={{ clipPath: clip }}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} ابعت للمدير</button>
             </div>
+            {projectId && (() => { const pr = projects.find((p) => p.id === projectId); return pr && brandFilled(pr.brand)
+              ? <div className="text-[11px] text-emerald-300">ملف البراند ✓ هيتبعت مع المهمة</div>
+              : <div className="text-[11px] text-amber-300">المشروع ده ملوش ملف براند. املاه من تاب المشاريع عشان الفريق يشتغل على البراند صح.</div>; })()}
             <div className="text-[11px] text-slate-500">المدير بيستلم المهام الجديدة وطلبات التعديل مرة كل ساعة، وبعدين الفريق يشتغل على طول.</div>
           </div>
         )}
@@ -1783,6 +1867,7 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
   };
 
   const deleteProject = (id) => updateProjects(projects.filter((p) => p.id !== id));
+  const [brandFor, setBrandFor] = useState(null);
 
   const addTask = (projectId) => {
     const d = draft[projectId] || {};
@@ -1887,13 +1972,17 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
                   <span className="text-sm font-medium text-slate-100">{project.name}</span>
                   <span className="text-[11px] text-slate-500">({pendingCount} معلقة)</span>
                 </div>
-                <span onClick={(e) => { e.stopPropagation(); deleteProject(project.id); }} className="text-slate-500 hover:text-rose-400 p-1">
-                  <Trash2 size={14} />
+                <span className="flex items-center gap-1">
+                  <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setBrandFor(brandFor === project.id ? null : project.id); }} className="text-[11px] px-2 py-1 border" style={{ clipPath: clip, borderColor: brandFilled(project.brand) ? "rgba(52,211,153,0.5)" : "rgba(251,146,60,0.5)", color: brandFilled(project.brand) ? "#6ee7b7" : "#fdba74" }}>{brandFilled(project.brand) ? "ملف البراند ✓" : "ملف البراند"}</span>
+                  <span onClick={(e) => { e.stopPropagation(); deleteProject(project.id); }} className="text-slate-500 hover:text-rose-400 p-1">
+                    <Trash2 size={14} />
+                  </span>
                 </span>
               </button>
 
               {open && (
                 <div className="px-4 pb-4 flex flex-col gap-3">
+                  {brandFor === project.id && <ProjectBrand project={project} onClose={() => setBrandFor(null)} onSave={(b) => { updateProjects(projects.map((x) => (x.id === project.id ? { ...x, brand: b } : x))); setBrandFor(null); }} />}
                   <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       value={d.text}
