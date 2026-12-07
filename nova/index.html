@@ -967,7 +967,7 @@ function AgencyJob({ job, agent, onApprove, onRevise, defaultOpen = true }) {
   return (
     <div className="border" style={{ borderColor: st.color + "55", clipPath: clip, background: "rgba(15,23,42,0.5)" }}>
       <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-3 py-2.5 text-right">
-        <AgAvatar agent={agent || { color: "#64748b" }} size={24} />
+        {job.status === "approved" ? <CheckCircle2 size={22} className="text-emerald-400 shrink-0" /> : <AgAvatar agent={agent || { color: "#64748b" }} size={24} />}
         <span className="text-sm text-slate-100 shrink-0">{agent ? agent.name : job.agent_slug}</span>
         <span className="text-xs text-slate-400 truncate flex-1">{job.title}</span>
         {job.revision_count > 0 && <span className="text-[10px] text-cyan-300 shrink-0">تعديل {job.revision_count}</span>}
@@ -1145,6 +1145,10 @@ function AgencyTab({ projects = [], updateProjects }) {
   const [jobsOpen, setJobsOpen] = useState(() => { try { return localStorage.getItem("nova:agencyJobsOpen") !== "0"; } catch (e) { return true; } });
   const [jobsOpenV, setJobsOpenV] = useState(0);
   const [myTpls, setMyTpls] = useState([]);
+  const [taskGroup, setTaskGroup] = useState(null);
+  const [projFilter, setProjFilter] = useState("");
+  const [taskQuery, setTaskQuery] = useState("");
+  const [showOld, setShowOld] = useState(false);
   useEffect(() => { (async () => { try { const r = await window.storage.get(AG_TPL_KEY); if (r) setMyTpls(JSON.parse(r.value) || []); } catch (e) { /* offline */ } })(); }, []);
   const saveTpls = (next) => { setMyTpls(next); window.storage.set(AG_TPL_KEY, JSON.stringify(next)).catch(() => {}); };
   const useTpl = (t) => { setTitle(t.title || ""); setBrief(t.brief || ""); };
@@ -1152,7 +1156,7 @@ function AgencyTab({ projects = [], updateProjects }) {
   const loadAll = useCallback(async () => {
     const [a, t] = await Promise.all([
       supabase.from("agency_agents").select("*").order("sort"),
-      supabase.from("agency_tasks").select("*").order("created_at", { ascending: false }).limit(40),
+      supabase.from("agency_tasks").select("*").order("created_at", { ascending: false }).limit(300),
     ]);
     if (a.error || t.error) { setErr((a.error || t.error).message); return; }
     setAgents(a.data || []); setTasks(t.data || []); setLoaded(true);
@@ -1200,9 +1204,19 @@ function AgencyTab({ projects = [], updateProjects }) {
     setTitle(""); setBrief(""); setProjectId(""); setPtaskId(""); setSel(data.id); loadAll();
   };
   const setTaskStatus = (status) => supabase.from("agency_tasks").update({ status }).eq("id", task.id);
+  const markProjectDone = (t) => {
+    if (!t || !updateProjects) return;
+    let hit = false;
+    let next = projects.map((pr) => ({ ...pr, tasks: (pr.tasks || []).map((x) => { if (x.agencyTaskId === t.id) { hit = true; return { ...x, done: true, doneByAgency: true }; } return x; }) }));
+    if (!hit && t.client_name) {
+      const pr = projects.find((x) => x.name === t.client_name);
+      if (pr) { hit = true; next = next.map((x) => (x.id === pr.id ? { ...x, tasks: [...(x.tasks || []), { id: uid(), text: t.title, priority: "important", time: "", done: true, agencyTaskId: t.id, doneByAgency: true }] } : x)); }
+    }
+    if (hit) updateProjects(next);
+  };
   const afterApprove = async (ids) => {
     const left = jobs.filter((j) => !ids.includes(j.id) && j.status !== "approved");
-    if (left.length === 0) { await setTaskStatus("finalizing"); await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: "manager", message: "فهد وافق على الشغل كله، المدير هيجهّز التسليم النهائي" }); }
+    if (left.length === 0) { markProjectDone(task); await setTaskStatus("finalizing"); await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: "manager", message: "فهد وافق على الشغل كله، المدير هيجهّز التسليم النهائي" }); }
   };
   const approve = async (j) => {
     await supabase.from("agency_jobs").update({ status: "approved" }).eq("id", j.id);
@@ -1280,19 +1294,54 @@ function AgencyTab({ projects = [], updateProjects }) {
         {err && <div className="text-xs text-rose-400 mt-2">{err}</div>}
       </Panel>
 
-      {tasks.length > 0 && (
-        <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollSnapType: "x mandatory" }}>
-          {tasks.map((t) => {
-            const s = AG_TASK_ST[t.status] || AG_TASK_ST.new;
-            return (
-              <button key={t.id} onClick={() => setSel(t.id)} className="shrink-0 text-right border px-3 py-2 min-w-[150px] max-w-[220px]" style={{ scrollSnapAlign: "start", clipPath: clip, borderColor: t.id === sel ? "#fb923c" : "rgba(148,163,184,0.2)", background: t.id === sel ? "rgba(251,146,60,0.1)" : "rgba(15,23,42,0.4)" }}>
-                <div className="text-sm text-slate-100 truncate">{t.title}</div>
-                <div className="text-[11px]" style={{ color: s.color }}>{s.label}</div>
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {tasks.length > 0 && (() => {
+        const groups = { waiting: (t) => t.status === "review", active: (t) => ["new", "planning", "working"].includes(t.status), done: (t) => ["finalizing", "done"].includes(t.status), cancelled: (t) => t.status === "cancelled" };
+        const labels = { waiting: "مستنياك", active: "شغالة", done: "خلصت", cancelled: "اتلغت" };
+        const pool = tasks.filter((t) => !projFilter || t.client_name === projFilter);
+        const counts = Object.fromEntries(Object.keys(groups).map((g) => [g, pool.filter(groups[g]).length]));
+        const g = taskGroup || (counts.waiting ? "waiting" : counts.active ? "active" : "done");
+        const q = taskQuery.trim();
+        let list = pool.filter(groups[g]);
+        if (q) list = list.filter((t) => (t.title + " " + (t.client_name || "")).includes(q));
+        const MONTH = 30 * 864e5;
+        const hidden = g === "done" && !q && !showOld ? list.filter((t) => Date.now() - new Date(t.created_at).getTime() > MONTH).length : 0;
+        if (hidden) list = list.filter((t) => Date.now() - new Date(t.created_at).getTime() <= MONTH);
+        const projNames = [...new Set(tasks.map((t) => t.client_name).filter(Boolean))];
+        return (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {Object.keys(groups).map((k) => (
+                <button key={k} onClick={() => { setTaskGroup(k); setShowOld(false); }} className="text-xs px-3 py-1.5 border flex items-center gap-1.5" style={{ clipPath: clip, borderColor: g === k ? "#fb923c" : "rgba(148,163,184,0.25)", color: g === k ? "#fdba74" : "#94a3b8", background: g === k ? "rgba(251,146,60,0.1)" : "transparent" }}>
+                  {labels[k]}
+                  <span className="text-[10px] px-1.5" style={{ background: k === "waiting" && counts[k] ? "#fb7185" : "rgba(148,163,184,0.2)", color: k === "waiting" && counts[k] ? "#fff" : "inherit" }}>{counts[k]}</span>
+                </button>
+              ))}
+              {projNames.length > 0 && (
+                <select value={projFilter} onChange={(e) => setProjFilter(e.target.value)} className="ms-auto bg-slate-900/80 border border-slate-700 px-2 py-1.5 text-sm text-slate-200 max-w-[180px]">
+                  <option value="">كل المشاريع</option>
+                  {projNames.map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              )}
+            </div>
+            {(g === "done" || g === "cancelled") && <input value={taskQuery} onChange={(e) => setTaskQuery(e.target.value)} placeholder="دوّر بالاسم أو المشروع..." className={inputCls} />}
+            {list.length === 0 ? <div className="text-xs text-slate-500 py-2">{q ? "مفيش نتايج." : g === "waiting" ? "مفيش حاجة مستنياك دلوقتي." : g === "active" ? "مفيش مهام شغالة." : "لسه مفيش."}</div> : (
+              <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollSnapType: "x mandatory" }}>
+                {list.map((t) => {
+                  const st = AG_TASK_ST[t.status] || AG_TASK_ST.new;
+                  const fin = t.status === "done" || t.status === "finalizing";
+                  return (
+                    <button key={t.id} onClick={() => setSel(t.id)} className="shrink-0 text-right border px-3 py-2 min-w-[150px] max-w-[220px]" style={{ scrollSnapAlign: "start", clipPath: clip, borderColor: t.id === sel ? "#fb923c" : "rgba(148,163,184,0.2)", background: t.id === sel ? "rgba(251,146,60,0.1)" : "rgba(15,23,42,0.4)" }}>
+                      <div className="text-sm text-slate-100 truncate flex items-center gap-1">{fin && <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />}<span className="truncate">{t.title}</span></div>
+                      <div className="text-[11px] truncate" style={{ color: fin ? "#34d399" : st.color }}>{fin ? (t.status === "done" ? "خلصت" : "خلصت · المدير بيكتب الملخص") : st.label}{t.client_name ? " · " + t.client_name : ""}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {hidden > 0 && <button onClick={() => setShowOld(true)} className="self-start text-[11px] text-slate-400 underline">اعرض {hidden} مهمة أقدم من شهر</button>}
+          </div>
+        );
+      })()}
 
       {loaded && !task && <div className="text-center text-sm text-slate-500 py-8">مفيش مهام لسه. ابعت أول مهمة للمدير من فوق.</div>}
 
@@ -1338,7 +1387,7 @@ function AgencyTab({ projects = [], updateProjects }) {
               <div className="flex justify-end">
                 <button onClick={() => { const v = !jobsOpen; setJobsOpen(v); setJobsOpenV((x) => x + 1); try { localStorage.setItem("nova:agencyJobsOpen", v ? "1" : "0"); } catch (e) { /* ignore */ } }} className="flex items-center gap-1 text-[11px] px-3 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>{jobsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{jobsOpen ? "اقفل الكل" : "افتح الكل"}</button>
               </div>
-              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={jobsOpen} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
+              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={jobsOpen && j.status !== "approved"} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
             </div>
           )}
 
@@ -1759,6 +1808,11 @@ function TaskItem({ task, project, appointments, onToggle, onDelete, onEdit, onA
         </button>
         <div className="flex-1 min-w-0">
           <div className={`text-sm text-slate-100 ${task.done ? "line-through" : ""}`}>{task.text}</div>
+          {task.agencyTaskId && task.done && (
+            <button onClick={(e) => { e.stopPropagation(); try { localStorage.setItem("nova:agencyTask", task.agencyTaskId); } catch (er) { /* ignore */ } window.dispatchEvent(new CustomEvent("nova:open-agency")); }} className="inline-flex items-center gap-1 text-[10px] mt-1 px-2 py-0.5 text-emerald-300" style={{ border: "1px solid rgba(52,211,153,0.45)", background: "rgba(52,211,153,0.1)" }}>
+              <CheckCircle2 size={10} /> خلص مع Nova Company · افتح التسليم
+            </button>
+          )}
           {task.agencyTaskId && !task.done && (
             <div className="inline-flex items-center gap-1 text-[10px] mt-1 px-2 py-0.5 text-orange-300" style={{ border: "1px solid rgba(251,146,60,0.4)", background: "rgba(251,146,60,0.1)" }}>
               <Sparkles size={10} /> مع فريق Nova Company
@@ -6491,6 +6545,7 @@ function ThemePicker({ theme, updateTheme }) {
 
 function App() {
   const [tab, setTab] = useState("dashboard");
+  useEffect(() => { const h = () => setTab("agency"); window.addEventListener("nova:open-agency", h); return () => window.removeEventListener("nova:open-agency", h); }, []);
   const [dayStatus, setDayStatus] = useState(null);
   const [apptDone, setApptDone] = useState({});
   const apptDoneRef = useRef({});
