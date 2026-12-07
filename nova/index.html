@@ -1237,7 +1237,7 @@ function AgencyTab({ projects = [], updateProjects }) {
   };
   const cancel = async () => { await setTaskStatus("cancelled"); loadAll(); };
   const [delAsk, setDelAsk] = useState(false);
-  const remove = async () => { if (!delAsk) { setDelAsk(true); setTimeout(() => setDelAsk(false), 4000); return; } setDelAsk(false); const tid = task.id; await supabase.from("agency_tasks").delete().eq("id", tid); if (updateProjects && projects.some((pr) => (pr.tasks || []).some((x) => x.agencyTaskId === tid))) updateProjects(projects.map((pr) => ({ ...pr, tasks: (pr.tasks || []).map((x) => { if (x.agencyTaskId !== tid) return x; const { agencyTaskId, doneByAgency, ...rest } = x; return rest; }) }))); setSel(null); loadAll(); };
+  const remove = async () => { if (!delAsk) { setDelAsk(true); setTimeout(() => setDelAsk(false), 7000); return; } setDelAsk(false); const tid = task.id; await supabase.from("agency_tasks").delete().eq("id", tid); if (updateProjects && projects.some((pr) => (pr.tasks || []).some((x) => x.agencyTaskId === tid))) updateProjects(projects.map((pr) => ({ ...pr, tasks: (pr.tasks || []).map((x) => { if (x.agencyTaskId !== tid) return x; const { agencyTaskId, doneByAgency, ...rest } = x; return rest; }) }))); setSel(null); loadAll(); };
 
   const lastPing = useMemo(() => { const e = events.find((x) => x.agent_slug === "manager"); return e ? e.created_at : null; }, [events]);
   const inReview = jobs.filter((j) => j.status === "review").length;
