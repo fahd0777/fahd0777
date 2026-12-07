@@ -19,7 +19,9 @@
     "react-dom/client": "https://esm.sh/react-dom@18.3.1/client",
     "recharts": "https://esm.sh/recharts@2.12.7?external=react,react-dom",
     "lucide-react": "https://esm.sh/lucide-react@0.383.0?external=react",
-    "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2"
+    "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2",
+    "marked": "https://esm.sh/marked@12.0.2",
+    "dompurify": "https://esm.sh/dompurify@3.1.6"
   }
 }
 </script>
@@ -61,6 +63,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback, useContext } 
 import { createRoot } from "react-dom/client";
 import ReactDOM from "react-dom";
 import { createClient } from "@supabase/supabase-js";
+import { marked } from "marked";
+import DOMPurify from "dompurify";
 import {
   Zap, Clock3, CheckCircle2, Circle, Trash2, Plus, AlertTriangle, Radio,
   Loader2, Folder, Calendar, BookOpen, ChevronDown, ChevronRight, ChevronLeft, ChevronUp,
@@ -664,6 +668,364 @@ function CornerTicks() {
   );
 }
 
+/* ---------------- Agency (AI team) ---------------- */
+const AG_TASK_ST = {
+  new: { label: "مستنية المدير", color: "#94a3b8" },
+  planning: { label: "المدير بيخطط", color: "#22d3ee" },
+  working: { label: "الفريق شغال", color: "#fbbf24" },
+  review: { label: "مستنية مراجعتك", color: "#fb7185" },
+  finalizing: { label: "المدير بيجهّز التسليم", color: "#a78bfa" },
+  done: { label: "خلصت", color: "#34d399" },
+  cancelled: { label: "اتلغت", color: "#64748b" },
+};
+const AG_JOB_ST = {
+  queued: { label: "مستني", color: "#94a3b8" },
+  working: { label: "شغال", color: "#fbbf24" },
+  review: { label: "سلّم، راجعه", color: "#fb7185" },
+  revision: { label: "بيعدّل", color: "#22d3ee" },
+  approved: { label: "اتوافق", color: "#34d399" },
+};
+const AG_SPRITE = ["....hhhh....","...hhhhhh...","...hssssh...","...sesses...","...ssssss...","....smms....","..cccccccc..",".cccccccccc.",".scccccccs..",".sccccccccs.","..cccccccc..","..pppppppp..","..pp....pp..","..pp....pp..","..kk....kk.."];
+const AG_SKINS = ["#c68a5a","#d9a273","#e0b08a","#b97a4d","#e6b894","#c99068","#d7a37b"];
+const AG_HAIR = ["#2b1d14","#111","#5a3a22","#1b1b1b","#8a4b2a","#222","#3b2a1a"];
+
+function AgSprite({ color, i = 0 }) {
+  const col = { h: AG_HAIR[i % 7], s: AG_SKINS[i % 7], e: "#1b1b1b", m: "#9c4a3a", c: color, p: "#2d3440", k: "#111" };
+  const rects = [];
+  AG_SPRITE.forEach((row, y) => [...row].forEach((ch, x) => { if (col[ch]) rects.push(<rect key={x + "-" + y} x={x} y={y} width="1" height="1" fill={col[ch]} />); }));
+  return <svg viewBox="0 0 12 16" width="42" height="56" shapeRendering="crispEdges" aria-hidden="true">{rects}</svg>;
+}
+
+function AgMarkdown({ text }) {
+  const html = useMemo(() => {
+    try { return DOMPurify.sanitize(marked.parse(text || "")); } catch (e) { return ""; }
+  }, [text]);
+  return <div className="ag-md text-sm leading-7 text-slate-200" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function agTimeAgo(iso) {
+  if (!iso) return "";
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "دلوقتي";
+  if (m < 60) return `من ${m} دقيقة`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `من ${h} ساعة`;
+  return new Date(iso).toLocaleDateString("ar-EG", { day: "numeric", month: "short" });
+}
+
+function AgencyOffice({ agents, jobs, task }) {
+  const mgr = agents.find((a) => a.is_manager);
+  const staff = agents.filter((a) => !a.is_manager && a.active);
+  const mgrBusy = task && ["new", "planning", "finalizing"].includes(task.status);
+  const desk = (a, i, st, sub) => {
+    const s = st || "idle";
+    const busy = s === "working" || s === "revision" || s === "busy";
+    const meta = AG_JOB_ST[s] || { label: s === "busy" ? "شغال" : s === "idle" ? "فاضي" : "خلّص", color: s === "idle" ? "#475569" : "#34d399" };
+    return (
+      <div key={a.slug} className="flex flex-col items-center text-center">
+        <div className={"relative flex justify-center items-end h-[86px] w-[120px] max-w-full" + (busy ? " ag-busy" : "")}>
+          <div className="ag-sprite relative z-[1] mb-6"><AgSprite color={a.color} i={i} /></div>
+          <div className="absolute bottom-0 w-full h-8 rounded-sm" style={{ background: "#7a4e2b", boxShadow: "0 5px 0 #4e3119, inset 0 3px 0 #a0683a" }} />
+          <div className="ag-mon absolute bottom-6 right-3 w-8 h-6 border-2 rounded-[2px]" style={{ borderColor: "#111", background: busy ? "#4fd1c5" : s === "idle" ? "#1f2937" : meta.color }} />
+        </div>
+        <div className="mt-2 text-[13px] text-slate-100 leading-tight">{a.name}</div>
+        <div className="text-[11px]" style={{ color: meta.color }}>{meta.label}</div>
+        {sub && <div className="text-[10px] text-slate-500 leading-tight line-clamp-2 max-w-[130px]">{sub}</div>}
+      </div>
+    );
+  };
+  const jobFor = (slug) => jobs.filter((j) => j.agent_slug === slug);
+  return (
+    <div className="border p-3" style={{ clipPath: clipBig, borderColor: "rgba(255,107,74,0.35)", background: "repeating-conic-gradient(#1a2433 0% 25%, #16202d 0% 50%) 0 0 / 36px 36px" }}>
+      {mgr && <div className="flex justify-center mb-3">{desk(mgr, 0, mgrBusy ? "busy" : task ? "done" : "idle", task ? (task.status === "new" ? "هيستلم المهمة في الجولة الجاية" : null) : null)}</div>}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {staff.map((a, i) => {
+          const js = jobFor(a.slug);
+          const order = ["working", "revision", "review", "queued", "approved"];
+          const st = js.length ? order.find((o) => js.some((j) => j.status === o)) : "idle";
+          return desk(a, i + 1, st, js[0] ? js[0].title : null);
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AgencyJob({ job, agent, onApprove, onRevise }) {
+  const [open, setOpen] = useState(job.status === "review");
+  const [fb, setFb] = useState("");
+  const [asking, setAsking] = useState(false);
+  const st = AG_JOB_ST[job.status] || AG_JOB_ST.queued;
+  return (
+    <div className="border" style={{ borderColor: st.color + "55", clipPath: clip, background: "rgba(15,23,42,0.5)" }}>
+      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-3 py-2.5 text-right">
+        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: agent ? agent.color : "#64748b" }} />
+        <span className="text-sm text-slate-100 shrink-0">{agent ? agent.name : job.agent_slug}</span>
+        <span className="text-xs text-slate-400 truncate flex-1">{job.title}</span>
+        {job.revision_count > 0 && <span className="text-[10px] text-cyan-300 shrink-0">تعديل {job.revision_count}</span>}
+        <span className="text-[11px] shrink-0" style={{ color: st.color }}>{st.label}</span>
+        {open ? <ChevronUp size={16} className="text-slate-500 shrink-0" /> : <ChevronDown size={16} className="text-slate-500 shrink-0" />}
+      </button>
+      {open && (
+        <div className="px-3 pb-3 border-t" style={{ borderColor: "rgba(148,163,184,0.12)" }}>
+          <details className="mt-2 text-xs text-slate-400"><summary className="cursor-pointer">التعليمات اللي المدير إداهاله</summary><div className="whitespace-pre-wrap mt-1">{job.instructions}</div></details>
+          {job.feedback && job.status !== "approved" && <div className="mt-2 text-xs text-cyan-300">طلب التعديل: {job.feedback}</div>}
+          {job.output ? <div className="mt-3"><AgMarkdown text={job.output} /></div> : <div className="mt-3 text-xs text-slate-500">لسه مسلّمش.</div>}
+          {job.output && (
+            <div className="flex flex-wrap gap-2 mt-3">
+              <button onClick={() => { try { navigator.clipboard.writeText(job.output); } catch (e) { /* ignore */ } }} className="text-xs px-3 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>نسخ</button>
+              {job.status === "review" && <button onClick={onApprove} className="text-xs px-3 py-2 border text-emerald-300" style={{ clipPath: clip, borderColor: "rgba(52,211,153,0.5)" }}>موافق</button>}
+              {(job.status === "review" || job.status === "approved") && <button onClick={() => setAsking((x) => !x)} className="text-xs px-3 py-2 border text-amber-300" style={{ clipPath: clip, borderColor: "rgba(251,191,36,0.5)" }}>اطلب تعديل</button>}
+            </div>
+          )}
+          {asking && (
+            <div className="mt-2 flex flex-col gap-2">
+              <textarea value={fb} onChange={(e) => setFb(e.target.value)} rows={3} placeholder="عايز إيه يتغيّر بالظبط؟" className="w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100" />
+              <button disabled={!fb.trim()} onClick={() => { onRevise(fb.trim()); setFb(""); setAsking(false); }} className="self-start text-xs px-3 py-2 bg-amber-500/90 text-slate-900 disabled:opacity-40" style={{ clipPath: clip }}>ابعت التعديل</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AgencyAgents({ agents, reload }) {
+  const [edit, setEdit] = useState(null);
+  const save = async () => {
+    const row = { name: edit.name.trim(), role: edit.role.trim(), instructions: edit.instructions, color: edit.color, active: edit.active };
+    if (!row.name) return;
+    if (edit.id) await supabase.from("agency_agents").update(row).eq("id", edit.id);
+    else await supabase.from("agency_agents").insert({ ...row, slug: "agent-" + Date.now().toString(36), sort: agents.length + 1 });
+    setEdit(null); reload();
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      {agents.map((a) => (
+        <button key={a.id} onClick={() => setEdit({ ...a })} className="flex items-center gap-2 border px-3 py-2 text-right" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.2)", opacity: a.active ? 1 : 0.5 }}>
+          <span className="w-2.5 h-2.5 rounded-full" style={{ background: a.color }} />
+          <span className="text-sm text-slate-100">{a.name}</span>
+          <span className="text-xs text-slate-400 flex-1 truncate">{a.role}</span>
+          <Pencil size={14} className="text-slate-500" />
+        </button>
+      ))}
+      <button onClick={() => setEdit({ name: "", role: "", instructions: "أنت **...** في وكالة فهد.\n\n## شغلك\n- \n\n## قواعد\n- \n\n## شكل التسليم\n- ", color: "#22d3ee", active: true })} className="flex items-center justify-center gap-1 text-xs px-3 py-2 border border-dashed text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.35)" }}><Plus size={14} /> موظف جديد</button>
+      {edit && (
+        <div className="border p-3 flex flex-col gap-2" style={{ clipPath: clipBig, borderColor: "rgba(255,107,74,0.45)", background: "rgba(15,23,42,0.85)" }}>
+          <div className="grid grid-cols-[1fr_1fr_56px] gap-2">
+            <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="الاسم" className="bg-slate-900 border border-slate-700 px-2 py-2 text-base text-slate-100" />
+            <input value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })} placeholder="الدور" className="bg-slate-900 border border-slate-700 px-2 py-2 text-base text-slate-100" />
+            <input type="color" value={edit.color} onChange={(e) => setEdit({ ...edit, color: e.target.value })} className="w-full h-full bg-transparent" aria-label="اللون" />
+          </div>
+          <textarea value={edit.instructions} onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} rows={10} className="bg-slate-900 border border-slate-700 px-3 py-2 text-sm leading-6 text-slate-100" />
+          {!edit.is_manager && <label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> شغال في الفريق</label>}
+          <div className="flex gap-2">
+            <button onClick={save} className="text-xs px-4 py-2 bg-orange-500 text-white" style={{ clipPath: clip }}>حفظ</button>
+            <button onClick={() => setEdit(null)} className="text-xs px-4 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>إلغاء</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AgencyTab({ clients }) {
+  const [agents, setAgents] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [jobs, setJobs] = useState([]);
+  const [events, setEvents] = useState([]);
+  const [sel, setSel] = useState(() => { try { return localStorage.getItem("nova:agencyTask") || null; } catch (e) { return null; } });
+  const [title, setTitle] = useState("");
+  const [brief, setBrief] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [showAgents, setShowAgents] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+
+  const loadAll = useCallback(async () => {
+    const [a, t] = await Promise.all([
+      supabase.from("agency_agents").select("*").order("sort"),
+      supabase.from("agency_tasks").select("*").order("created_at", { ascending: false }).limit(40),
+    ]);
+    if (a.error || t.error) { setErr((a.error || t.error).message); return; }
+    setAgents(a.data || []); setTasks(t.data || []); setLoaded(true);
+  }, []);
+  const loadTask = useCallback(async (id) => {
+    if (!id) { setJobs([]); setEvents([]); return; }
+    const [j, e] = await Promise.all([
+      supabase.from("agency_jobs").select("*").eq("task_id", id).order("sort"),
+      supabase.from("agency_events").select("*").eq("task_id", id).order("created_at", { ascending: false }).limit(60),
+    ]);
+    setJobs(j.data || []); setEvents(e.data || []);
+  }, []);
+
+  useEffect(() => { loadAll(); }, [loadAll]);
+  useEffect(() => { loadTask(sel); try { if (sel) localStorage.setItem("nova:agencyTask", sel); } catch (e) { /* ignore */ } }, [sel, loadTask]);
+  useEffect(() => { if (loaded && (!sel || !tasks.some((t) => t.id === sel)) && tasks[0]) setSel(tasks[0].id); }, [loaded, tasks, sel]);
+  const selRef = useRef(sel); selRef.current = sel;
+  useEffect(() => {
+    const ch = supabase.channel("agency-live")
+      .on("postgres_changes", { event: "*", schema: "public", table: "agency_tasks" }, () => loadAll())
+      .on("postgres_changes", { event: "*", schema: "public", table: "agency_jobs" }, () => loadTask(selRef.current))
+      .on("postgres_changes", { event: "*", schema: "public", table: "agency_events" }, () => loadTask(selRef.current))
+      .subscribe();
+    const iv = setInterval(() => { loadAll(); loadTask(selRef.current); }, 60000);
+    return () => { supabase.removeChannel(ch); clearInterval(iv); };
+  }, [loadAll, loadTask]);
+
+  const task = tasks.find((t) => t.id === sel) || null;
+  const agentBy = (slug) => agents.find((a) => a.slug === slug);
+
+  const send = async () => {
+    if (!title.trim()) return;
+    setBusy(true); setErr("");
+    const c = clients.find((x) => x.id === clientId);
+    const { data, error } = await supabase.from("agency_tasks").insert({
+      title: title.trim(), brief: brief.trim(),
+      client_name: c ? c.name : null,
+      client_context: c ? [c.service && `الخدمة: ${c.service}`, c.notes && `ملاحظات: ${c.notes}`].filter(Boolean).join("\n") : null,
+    }).select().single();
+    setBusy(false);
+    if (error) { setErr(error.message); return; }
+    await supabase.from("agency_events").insert({ task_id: data.id, agent_slug: "manager", message: "المهمة وصلت للمدير" });
+    setTitle(""); setBrief(""); setClientId(""); setSel(data.id); loadAll();
+  };
+  const setTaskStatus = (status) => supabase.from("agency_tasks").update({ status }).eq("id", task.id);
+  const afterApprove = async (ids) => {
+    const left = jobs.filter((j) => !ids.includes(j.id) && j.status !== "approved");
+    if (left.length === 0) { await setTaskStatus("finalizing"); await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: "manager", message: "فهد وافق على الشغل كله، المدير هيجهّز التسليم النهائي" }); }
+  };
+  const approve = async (j) => {
+    await supabase.from("agency_jobs").update({ status: "approved" }).eq("id", j.id);
+    await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: j.agent_slug, message: `فهد وافق على: ${j.title}` });
+    await afterApprove([j.id]); loadTask(task.id);
+  };
+  const approveAll = async () => {
+    const ids = jobs.filter((j) => j.status === "review").map((j) => j.id);
+    if (!ids.length) return;
+    await supabase.from("agency_jobs").update({ status: "approved" }).in("id", ids);
+    await afterApprove(ids); loadTask(task.id);
+  };
+  const revise = async (j, fb) => {
+    await supabase.from("agency_jobs").update({ status: "revision", feedback: fb }).eq("id", j.id);
+    await setTaskStatus("working");
+    await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: j.agent_slug, message: `فهد طلب تعديل من ${agentBy(j.agent_slug)?.name || j.agent_slug}` });
+    loadTask(task.id); loadAll();
+  };
+  const cancel = async () => { await setTaskStatus("cancelled"); loadAll(); };
+  const [delAsk, setDelAsk] = useState(false);
+  const remove = async () => { if (!delAsk) { setDelAsk(true); setTimeout(() => setDelAsk(false), 4000); return; } setDelAsk(false); await supabase.from("agency_tasks").delete().eq("id", task.id); setSel(null); loadAll(); };
+
+  const lastPing = useMemo(() => { const e = events.find((x) => x.agent_slug === "manager"); return e ? e.created_at : null; }, [events]);
+  const inReview = jobs.filter((j) => j.status === "review").length;
+  const tst = task ? (AG_TASK_ST[task.status] || AG_TASK_ST.new) : null;
+  const inputCls = "w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500";
+
+  return (
+    <div className="flex flex-col gap-4">
+      <style>{`.ag-busy .ag-sprite{animation:agbob .45s steps(2) infinite}.ag-busy .ag-mon{animation:agscr 1s steps(3) infinite}@keyframes agbob{50%{transform:translateY(-3px)}}@keyframes agscr{33%{background:#7ee0d6}66%{background:#3bb3a8}}@media (prefers-reduced-motion:reduce){.ag-busy .ag-sprite,.ag-busy .ag-mon{animation:none}}.ag-md h1,.ag-md h2{font-size:17px;color:#fdba74;margin:14px 0 6px}.ag-md h3{font-size:15px;color:#e2e8f0;margin:10px 0 4px}.ag-md ul,.ag-md ol{padding-inline-start:20px;list-style:revert}.ag-md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:12px;margin:8px 0}.ag-md td,.ag-md th{border:1px solid #334155;padding:4px 6px;vertical-align:top}.ag-md pre{direction:ltr;text-align:left;background:#0b1220;padding:8px;overflow-x:auto;font-size:12px}.ag-md a{color:#fb923c}.ag-md blockquote{border-inline-start:3px solid #fb923c;padding-inline-start:8px;color:#94a3b8}`}</style>
+
+      <Panel className="p-4">
+        <CornerTicks />
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <div className="text-base text-orange-300">مهمة جديدة للمدير</div>
+          <button onClick={() => setShowAgents((x) => !x)} className="flex items-center gap-1 text-xs px-3 py-2 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}><Users size={14} /> الموظفين ({agents.length})</button>
+        </div>
+        {showAgents ? <AgencyAgents agents={agents} reload={loadAll} /> : (
+          <div className="flex flex-col gap-2">
+            <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="عنوان المهمة: مثلًا حملة إطلاق مشروع في الشيخ زايد" className={inputCls} />
+            <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} placeholder="التفاصيل: الهدف، الجمهور، المنصات، الميزانية، أي حاجة المدير لازم يعرفها" className={inputCls} />
+            <div className="flex flex-wrap gap-2">
+              <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
+                <option value="">من غير عميل</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <button onClick={send} disabled={busy || !title.trim()} className="flex items-center gap-1 px-5 py-2 bg-orange-500 text-white disabled:opacity-40" style={{ clipPath: clip }}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} ابعت للمدير</button>
+            </div>
+            <div className="text-[11px] text-slate-500">المدير بيستلم المهام الجديدة وطلبات التعديل مرة كل ساعة، وبعدين الفريق يشتغل على طول.</div>
+          </div>
+        )}
+        {err && <div className="text-xs text-rose-400 mt-2">{err}</div>}
+      </Panel>
+
+      {tasks.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollSnapType: "x mandatory" }}>
+          {tasks.map((t) => {
+            const s = AG_TASK_ST[t.status] || AG_TASK_ST.new;
+            return (
+              <button key={t.id} onClick={() => setSel(t.id)} className="shrink-0 text-right border px-3 py-2 min-w-[150px] max-w-[220px]" style={{ scrollSnapAlign: "start", clipPath: clip, borderColor: t.id === sel ? "#fb923c" : "rgba(148,163,184,0.2)", background: t.id === sel ? "rgba(251,146,60,0.1)" : "rgba(15,23,42,0.4)" }}>
+                <div className="text-sm text-slate-100 truncate">{t.title}</div>
+                <div className="text-[11px]" style={{ color: s.color }}>{s.label}</div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {loaded && !task && <div className="text-center text-sm text-slate-500 py-8">مفيش مهام لسه. ابعت أول مهمة للمدير من فوق.</div>}
+
+      {task && (
+        <>
+          <Panel className="p-4">
+            <CornerTicks />
+            <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+              <div className="min-w-0">
+                <div className="text-lg text-slate-100 leading-snug">{task.title}</div>
+                <div className="text-xs text-slate-400">{task.client_name ? `العميل: ${task.client_name} · ` : ""}اتبعتت {agTimeAgo(task.created_at)}</div>
+              </div>
+              <span className="text-xs px-2 py-1 border" style={{ color: tst.color, borderColor: tst.color + "66", clipPath: clip }}>{tst.label}</span>
+            </div>
+            <AgencyOffice agents={agents} jobs={jobs} task={task} />
+            {task.status === "new" && <div className="text-xs text-slate-400 mt-3">المهمة في الطابور. المدير هيستلمها في جولته الجاية (كل ساعة){lastPing ? `، آخر حركة ${agTimeAgo(lastPing)}` : ""}.</div>}
+            {inReview > 0 && (
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <span className="text-sm text-rose-300">{inReview} شغل مستني مراجعتك</span>
+                <button onClick={approveAll} className="text-xs px-3 py-2 border text-emerald-300" style={{ clipPath: clip, borderColor: "rgba(52,211,153,0.5)" }}>موافق على الكل</button>
+              </div>
+            )}
+          </Panel>
+
+          {task.final_output && (
+            <Panel className="p-4" glow>
+              <CornerTicks />
+              <div className="text-base text-emerald-300 mb-2">التسليم النهائي من المدير</div>
+              <AgMarkdown text={task.final_output} />
+            </Panel>
+          )}
+
+          {task.plan && (
+            <details className="border px-3 py-2" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.2)" }}>
+              <summary className="text-sm text-slate-300 cursor-pointer">خطة المدير</summary>
+              <div className="mt-2"><AgMarkdown text={task.plan} /></div>
+            </details>
+          )}
+
+          {jobs.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <SectionTitle color="#fb923c">شغل الفريق</SectionTitle>
+              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0)} job={j} agent={agentBy(j.agent_slug)} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
+            </div>
+          )}
+
+          {events.length > 0 && (
+            <details className="border px-3 py-2" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.2)" }}>
+              <summary className="text-sm text-slate-300 cursor-pointer">سجل الشغل ({events.length})</summary>
+              <ul className="mt-2 flex flex-col gap-1">
+                {events.map((e) => <li key={e.id} className="text-xs text-slate-400"><span className="text-slate-500 ml-2">{new Date(e.created_at).toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" })}</span>{e.message}</li>)}
+              </ul>
+            </details>
+          )}
+
+          <div className="flex gap-2 justify-end">
+            {!["done", "cancelled"].includes(task.status) && <button onClick={cancel} className="text-xs px-3 py-2 border border-slate-600 text-slate-400" style={{ clipPath: clip }}>إلغاء المهمة</button>}
+            <button onClick={remove} className="flex items-center gap-1 text-xs px-3 py-2 border text-rose-400" style={{ clipPath: clip, borderColor: "rgba(251,113,133,0.4)" }}><Trash2 size={13} /> {delAsk ? "دوس تاني للتأكيد" : "مسح"}</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 /* ---------------- Tab grid (phone home-screen style) ---------------- */
 const NAV_TABS = [
   { key: "dashboard", label: "الرئيسية", Icon: LayoutDashboard, color: "#22d3ee" },
@@ -676,6 +1038,7 @@ const NAV_TABS = [
   { key: "workout", label: "Workout", Icon: Dumbbell, color: "#fb923c" },
   { key: "clients", label: "العملاء", Icon: Users, color: "#2dd4bf" },
   { key: "nova", label: "NOVA", Icon: Briefcase, color: "#e2e8f0" },
+  { key: "agency", label: "الوكالة", Icon: Sparkles, color: "#fb923c" },
 ];
 
 function TabNav({ tab, onTab, badges }) {
@@ -6201,6 +6564,7 @@ function App() {
           )}
           {tab === "workout" && <WorkoutTab workout={workout} updateWorkout={updateWorkout} />}
           {tab === "clients" && <ClientsTab clients={clients} updateClients={updateClients} addAccountEntry={addAccountEntry} removeAccountEntry={removeAccountEntry} />}
+          {tab === "agency" && <AgencyTab clients={clients} />}
           {tab === "nova" && (
             <NovaTab
               accounts={accounts}
