@@ -713,38 +713,238 @@ function agTimeAgo(iso) {
   return new Date(iso).toLocaleDateString("ar-EG", { day: "numeric", month: "short" });
 }
 
-function AgencyOffice({ agents, jobs, task }) {
-  const mgr = agents.find((a) => a.is_manager);
-  const staff = agents.filter((a) => !a.is_manager && a.active);
-  const mgrBusy = task && ["new", "planning", "finalizing"].includes(task.status);
-  const desk = (a, i, st, sub) => {
-    const s = st || "idle";
-    const busy = s === "working" || s === "revision" || s === "busy";
-    const meta = AG_JOB_ST[s] || { label: s === "busy" ? "شغال" : s === "idle" ? "فاضي" : "خلّص", color: s === "idle" ? "#475569" : "#34d399" };
-    return (
-      <div key={a.slug} className="flex flex-col items-center text-center">
-        <div className={"relative flex justify-center items-end h-[86px] w-[120px] max-w-full" + (busy ? " ag-busy" : "")}>
-          <div className="ag-sprite relative z-[1] mb-6"><AgSprite color={a.color} i={i} /></div>
-          <div className="absolute bottom-0 w-full h-8 rounded-sm" style={{ background: "#7a4e2b", boxShadow: "0 5px 0 #4e3119, inset 0 3px 0 #a0683a" }} />
-          <div className="ag-mon absolute bottom-6 right-3 w-8 h-6 border-2 rounded-[2px]" style={{ borderColor: "#111", background: busy ? "#4fd1c5" : s === "idle" ? "#1f2937" : meta.color }} />
-        </div>
-        <div className="mt-2 text-[13px] text-slate-100 leading-tight">{a.name}</div>
-        <div className="text-[11px]" style={{ color: meta.color }}>{meta.label}</div>
-        {sub && <div className="text-[10px] text-slate-500 leading-tight line-clamp-2 max-w-[130px]">{sub}</div>}
-      </div>
-    );
+/* ---------- Camera: animated live office (agents walk, hand files, deliver to Fahd) ---------- */
+function createAgCamera(svg, onTick) {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (t, a, p) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
+  const AISLE = 650, MX = 650;
+  let A = {}, order = [], corr0 = 350, H = 500, D = null, taskId = null, seen = new Set(), queue = [], busy = false, gen = 0, alive = true;
+  let clock = 0, last = null, speed = 1, waiters = [], tweens = [], raf = 0;
+  const loop = (t) => {
+    if (last !== null) clock += Math.min(t - last, 100) * speed; last = t;
+    tweens = tweens.filter((w) => { const p = Math.min(1, (clock - w.s) / w.dur); w.fn(p); if (p >= 1) { w.r(); return false; } return true; });
+    waiters = waiters.filter((w) => { if (clock >= w.at) { w.r(); return false; } return true; });
+    if (alive) raf = requestAnimationFrame(loop);
   };
-  const jobFor = (slug) => jobs.filter((j) => j.agent_slug === slug);
+  raf = requestAnimationFrame(loop);
+  const wait = (ms) => new Promise((r) => waiters.push({ at: clock + ms, r }));
+  const tween = (dur, fn) => new Promise((r) => tweens.push({ s: clock, dur, fn, r }));
+  const ease = (p) => (p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2);
+  const chk = (g) => { if (g !== gen) throw 0; };
+  const place = (a, x, y) => { a.pos = [x, y]; a.g.setAttribute("transform", `translate(${x} ${y})`); };
+  async function walkTo(a, pts) { for (const [x, y] of pts) { const [sx, sy] = a.pos, d = Math.hypot(x - sx, y - sy); if (d < 1) continue; await tween(d / 0.3, (p) => { const e = ease(p); place(a, sx + (x - sx) * e, sy + (y - sy) * e); }); } }
+  const route = (a, tx, ty, tc) => { const pts = [[a.pos[0], a.curCorr]]; if (a.curCorr !== tc) pts.push([AISLE, a.curCorr], [AISLE, tc]); pts.push([tx, tc], [tx, ty]); a.curCorr = tc; return pts; };
+  const home = (a) => walkTo(a, route(a, a.x, a.y, a.corr));
+  const visit = (a, b) => walkTo(a, route(a, b.x + 44, b.corr, b.corr));
+  function say(a, txt, typing) {
+    if (!txt && !typing) { a.bub.setAttribute("opacity", 0); return; }
+    a.bub.setAttribute("opacity", 1); a.bt.textContent = typing ? "" : txt; a.ty.setAttribute("opacity", typing ? 1 : 0);
+    const w = typing ? 56 : txt.length * 8 + 26; a.br.setAttribute("x", -w / 2); a.br.setAttribute("width", w);
+  }
+  function setSt(a, label, color) { a.stT.textContent = label || ""; a.stT.setAttribute("fill", color || "#94a3b8"); }
+  function sprite(color, i, parent) {
+    const col = { h: AG_HAIR[i % 7], s: AG_SKINS[i % 7], e: "#1b1b1b", m: "#9c4a3a", c: color || "#fb923c", p: "#2d3440", k: "#111" };
+    const g = el("g", { transform: "translate(-18 -48) scale(3)", "shape-rendering": "crispEdges" }, parent);
+    AG_SPRITE.forEach((row, y) => [...row].forEach((ch, x) => { if (col[ch]) el("rect", { x, y, width: 1, height: 1, fill: col[ch] }, g); }));
+    return g;
+  }
+  const file = (parent, attrs) => { const g = el("g", Object.assign({ opacity: 0 }, attrs), parent); el("rect", { x: -9, y: -11, width: 18, height: 22, rx: 2, fill: "#fb923c" }, g); el("path", { d: "M-5 -4h10M-5 1h10M-5 6h6", stroke: "#fff", "stroke-width": 1.6 }, g); return g; };
+  let fly, tray, trayN, wbT, wbS, wbBar, layerDesks, layerPeople;
+
+  function build(agents) {
+    svg.textContent = ""; A = {};
+    const mgr = agents.find((a) => a.is_manager) || { slug: "manager", name: "المدير", color: "#fb923c" };
+    const staff = agents.filter((a) => !a.is_manager && a.active !== false);
+    const pairs = Math.max(1, Math.ceil(staff.length / 6));
+    H = 200 + pairs * 310; corr0 = 350;
+    svg.setAttribute("viewBox", `0 0 1000 ${H}`);
+    const defs = el("defs", {}, svg);
+    const pat = el("pattern", { id: "agTiles", width: 36, height: 36, patternUnits: "userSpaceOnUse" }, defs);
+    el("rect", { width: 36, height: 36, fill: "#16202d" }, pat); el("rect", { width: 18, height: 18, fill: "#1a2433" }, pat); el("rect", { x: 18, y: 18, width: 18, height: 18, fill: "#1a2433" }, pat);
+    el("rect", { x: 0, y: 0, width: 1000, height: H, fill: "url(#agTiles)" }, svg);
+    for (let p = 0; p < pairs; p++) el("rect", { x: 0, y: 200 + p * 310 + 135, width: 1000, height: 30, fill: "#fb923c", opacity: 0.06 }, svg);
+    el("rect", { x: AISLE - 15, y: 175, width: 30, height: H - 185, fill: "#fb923c", opacity: 0.04 }, svg);
+    el("path", { d: `M4 ${corr0 - 22}V4H996V${corr0 - 22}M996 ${corr0 + 22}V${H - 4}H4V${corr0 + 22}`, fill: "none", stroke: "#3b4d66", "stroke-width": 7 }, svg);
+    const t1 = el("text", { x: 985, y: corr0 - 30, "text-anchor": "end", "font-size": 14, fill: "#64748b" }, svg); t1.textContent = "المدخل";
+    el("rect", { x: 560, y: 4, width: 180, height: 171, fill: "#22d3ee", opacity: 0.05 }, svg);
+    el("path", { d: "M560 4V175H625M675 175H740V4", fill: "none", stroke: "#3b4d66", "stroke-width": 4 }, svg);
+    const t2 = el("text", { x: 650, y: 26, "text-anchor": "middle", "font-size": 13, fill: "#64748b" }, svg); t2.textContent = "مكتب المدير";
+    const wb = el("g", { transform: "translate(40 22)" }, svg);
+    el("rect", { width: 470, height: 132, rx: 4, fill: "#0b1220", stroke: "#3b4d66", "stroke-width": 2 }, wb);
+    const t3 = el("text", { x: 450, y: 28, "text-anchor": "end", "font-size": 13, fill: "#64748b" }, wb); t3.textContent = "على اللوحة";
+    wbT = el("text", { x: 450, y: 60, "text-anchor": "end", "font-size": 19, "font-weight": 700, fill: "#e2e8f0" }, wb);
+    wbS = el("text", { x: 450, y: 100, "text-anchor": "end", "font-size": 15, fill: "#94a3b8" }, wb);
+    el("rect", { x: 20, y: 90, width: 150, height: 9, fill: "#1e293b" }, wb);
+    wbBar = el("rect", { x: 20, y: 90, width: 0, height: 9, fill: "#fb923c" }, wb);
+    const fz = el("g", { transform: `translate(56 ${corr0})` }, svg);
+    el("rect", { x: -40, y: -42, width: 80, height: 84, fill: "#0b1220", stroke: "#fb7185", "stroke-width": 2.5 }, fz);
+    const f1 = el("text", { y: -8, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#fecdd3" }, fz); f1.textContent = "مراجعة";
+    const f2 = el("text", { y: 12, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#fecdd3" }, fz); f2.textContent = "فهد";
+    tray = el("g", { opacity: 0 }, fz); file(tray, { transform: "translate(0 30)", opacity: 1 });
+    el("circle", { cx: 30, cy: -38, r: 13, fill: "#fb7185" }, tray);
+    trayN = el("text", { x: 30, y: -33, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#fff" }, tray);
+    const cam = el("g", { transform: "translate(975 24)" }, svg);
+    el("circle", { r: 6, fill: "#ef4444", class: "ag-rec" }, cam);
+    const ct = el("text", { x: -12, y: 5, "text-anchor": "end", "font-size": 12, "font-weight": 700, fill: "#64748b" }, cam); ct.textContent = "CAM 01";
+    layerDesks = el("g", {}, svg); fly = file(svg, {}); layerPeople = el("g", {}, svg);
+    const seats = [{ a: mgr, x: MX, y: 140, desk: [MX, 70], corr: corr0 }];
+    const cols = [200, 500, 800];
+    staff.forEach((a, i) => {
+      const p = Math.floor(i / 6), r = Math.floor((i % 6) / 3), c = i % 3, T = 200 + p * 310;
+      seats.push(r === 0 ? { a, x: cols[c], y: T + 110, desk: [cols[c], T + 40], corr: T + 150 } : { a, x: cols[c], y: T + 196, desk: [cols[c], T + 262], corr: T + 150 });
+    });
+    order = [];
+    seats.forEach((s, i) => {
+      const a = s.a, k = a.slug, w = k === mgr.slug ? 130 : 150;
+      const d = el("g", { transform: `translate(${s.desk[0]} ${s.desk[1]})` }, layerDesks);
+      el("rect", { x: -w / 2, y: -24, width: w, height: 48, fill: "#7a4e2b", stroke: "#4e3119", "stroke-width": 3 }, d);
+      el("rect", { x: -w / 2 + 4, y: -20, width: w - 8, height: 4, fill: "#a0683a" }, d);
+      const scr = el("rect", { x: -20, y: -14, width: 40, height: 26, fill: "#1f2937", stroke: "#111", "stroke-width": 2 }, d);
+      const df = file(d, { transform: `translate(${w / 2 - 22} 2)` });
+      const g = el("g", {}, layerPeople);
+      el("ellipse", { cx: 0, cy: 2, rx: 18, ry: 5, fill: "#000", opacity: 0.3 }, g);
+      const sp = el("g", {}, g); sprite(a.color, i, sp);
+      if (a.avatar) {
+        const av = el("g", { transform: "translate(0 -38)" }, sp);
+        const cid = "agc-" + i;
+        const cp = el("clipPath", { id: cid }, av); el("circle", { r: 16 }, cp);
+        el("circle", { r: 18, fill: a.color || "#fb923c" }, av);
+        if (agIsImg(a.avatar)) el("image", { href: a.avatar, x: -16, y: -16, width: 32, height: 32, "clip-path": `url(#${cid})`, preserveAspectRatio: "xMidYMid slice" }, av);
+        else { el("circle", { r: 16, fill: "#0b1220" }, av); const et = el("text", { y: 7, "text-anchor": "middle", "font-size": 19 }, av); et.textContent = a.avatar; }
+      }
+      const carry = file(g, { transform: "translate(22 -16)" });
+      const lab = el("text", { y: 18, "text-anchor": "middle", "font-size": 15, "font-weight": 700, fill: "#e2e8f0" }, g); lab.textContent = a.name;
+      const stT = el("text", { y: 34, "text-anchor": "middle", "font-size": 12, fill: "#94a3b8" }, g);
+      const bub = el("g", { transform: "translate(0 -66)", opacity: 0 }, g);
+      const br = el("rect", { y: -15, height: 28, rx: 3, fill: "#0b1220", stroke: a.color || "#fb923c", "stroke-width": 2 }, bub);
+      const bt = el("text", { y: 4, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#f1f5f9" }, bub);
+      const ty = el("g", { opacity: 0, class: "ag-typing" }, bub);
+      [-12, 0, 12].forEach((x) => el("circle", { cx: x, cy: -1, r: 3.5, fill: a.color || "#fb923c" }, ty));
+      A[k] = { slug: k, name: a.name, mgr: k === mgr.slug, x: s.x, y: s.y, corr: s.corr, curCorr: s.corr, deskG: d, scr, df, g, sp, carry, stT, bub, br, bt, ty, pos: [s.x, s.y] };
+      place(A[k], s.x, s.y); order.push(k);
+    });
+    A.__mgr = mgr.slug;
+  }
+  const M = () => A[A.__mgr];
+  const on = (a, v) => { a.scr.setAttribute("fill", v ? "#4fd1c5" : "#1f2937"); a.sp.setAttribute("class", v ? "ag-cam-busy" : ""); };
+  const vis = (n, v) => n && n.setAttribute("opacity", v ? 1 : 0);
+  function wbSet(title, step, frac) { wbT.textContent = title && title.length > 36 ? title.slice(0, 35) + "…" : (title || "—"); wbS.textContent = step || ""; wbBar.setAttribute("width", 150 * Math.max(0, Math.min(1, frac || 0))); }
+  function clean() {
+    waiters = []; tweens = [];
+    for (const k of order) { const a = A[k]; a.curCorr = a.corr; place(a, a.x, a.y); vis(a.carry, 0); vis(a.df, 0); on(a, false); say(a, ""); a.g.setAttribute("opacity", 1); setSt(a, "", ""); }
+    vis(fly, 0); vis(tray, 0);
+  }
+  function applyStatic() {
+    if (!D) return; const t = D.task, jobs = D.jobs || [];
+    clean();
+    if (!t) { wbSet("—", "مستنيين مهمة", 0); for (const k of order) setSt(A[k], "فاضي", "#475569"); return; }
+    const doneN = jobs.filter((j) => j.status === "review" || j.status === "approved").length;
+    const ts = AG_TASK_ST[t.status] || AG_TASK_ST.new;
+    wbSet(t.title, ts.label, t.status === "done" ? 1 : jobs.length ? doneN / jobs.length : 0.08);
+    for (const k of order) {
+      const a = A[k]; if (a.mgr) continue;
+      const js = jobs.filter((j) => j.agent_slug === k);
+      const st = js.length ? ["working", "revision", "review", "queued", "approved"].find((o) => js.some((j) => j.status === o)) : null;
+      if (!st) { a.g.setAttribute("opacity", 0.45); setSt(a, jobs.length ? "مش مطلوب المرة دي" : "فاضي", "#475569"); continue; }
+      const m = AG_JOB_ST[st]; setSt(a, m.label, m.color); vis(a.df, 1);
+      if (st === "working" || st === "revision") { on(a, true); say(a, "", true); }
+      else if (st === "review") say(a, "خلصت ✓");
+      else if (st === "approved") say(a, "اتوافق ✓");
+    }
+    const m = M();
+    if (m) {
+      setSt(m, ts.label, ts.color);
+      if (["planning", "finalizing"].includes(t.status)) { on(m, true); say(m, "", true); }
+      if (t.status === "new") { vis(m.df, 1); say(m, "مهمة جديدة"); }
+    }
+    const rv = jobs.filter((j) => j.status === "review").length;
+    if (t.status === "review" && rv) { trayN.textContent = String(rv); vis(tray, 1); }
+    if (t.status === "done") { trayN.textContent = "✓"; vis(tray, 1); }
+  }
+  async function flyFile(pts) {
+    vis(fly, 1); let [cx, cy] = pts[0];
+    for (const [x, y] of pts.slice(1)) { const sx = cx, sy = cy, d = Math.hypot(x - sx, y - sy); await tween(d / 0.45, (p) => fly.setAttribute("transform", `translate(${sx + (x - sx) * p} ${sy + (y - sy) * p})`)); cx = x; cy = y; }
+    vis(fly, 0);
+  }
+  async function animate(ev, g) {
+    const k = ev.agent_slug, msg = ev.message || "", jobs = (D && D.jobs) || [], m = M(), a = A[k];
+    if (onTick) onTick(ev);
+    if (!m) return;
+    if (/فهد وافق على الشغل كله/.test(msg)) { say(m, "هجهّز النسخة النهائية"); on(m, true); await wait(1600); chk(g); on(m, false); say(m, ""); return; }
+    if (/فهد وافق/.test(msg) && a) { say(a, "اتوافق ✓"); setSt(a, AG_JOB_ST.approved.label, AG_JOB_ST.approved.color); await wait(1200); chk(g); return; }
+    if (/طلب تعديل/.test(msg) && a) { await flyFile([[56, corr0], [a.x, a.curCorr], [a.x + 50, a.y - 60]]); chk(g); vis(a.df, 1); say(a, "هعدّل"); setSt(a, AG_JOB_ST.revision.label, AG_JOB_ST.revision.color); await wait(1200); chk(g); return; }
+    if (/وصلت/.test(msg)) { await flyFile([[1000, corr0], [MX, corr0], [MX, 70]]); chk(g); vis(m.df, 1); say(m, "مهمة جديدة"); await wait(800); chk(g); say(m, ""); return; }
+    if (/استلم/.test(msg) && a && a.mgr) { say(m, "بيقرا البريف"); on(m, true); setSt(m, AG_TASK_ST.planning.label, AG_TASK_ST.planning.color); await wait(1600); chk(g); on(m, false); say(m, ""); return; }
+    if (/وزّع|وزع/.test(msg)) {
+      const who = [...new Set(jobs.map((j) => j.agent_slug))].filter((s) => A[s] && !A[s].mgr);
+      vis(m.carry, 1);
+      for (const s of who) { await visit(m, A[s]); chk(g); vis(A[s].df, 1); A[s].g.setAttribute("opacity", 1); say(m, "عليك ده"); await wait(450); chk(g); say(m, ""); }
+      vis(m.carry, 0); vis(m.df, 0); await home(m); chk(g); return;
+    }
+    if (/بدأ|بيعدّل|يعدل/.test(msg) && a) { a.g.setAttribute("opacity", 1); vis(a.df, 1); on(a, true); say(a, "", true); setSt(a, AG_JOB_ST.working.label, AG_JOB_ST.working.color); await wait(1300); chk(g); return; }
+    if (/سلّم|سلم/.test(msg) && a && !a.mgr) {
+      const next = jobs.find((j) => (j.depends_on || []).includes(k) && j.agent_slug !== k && A[j.agent_slug]);
+      const to = next ? A[next.agent_slug] : m;
+      on(a, false); vis(a.carry, 1); vis(a.df, 0); say(a, ""); setSt(a, "بيسلّم", "#fb923c");
+      await visit(a, to); chk(g); vis(a.carry, 0); vis(to.df, 1); say(a, "اتفضل"); await wait(600); chk(g); say(a, "");
+      await home(a); chk(g); say(a, "خلصت ✓"); setSt(a, AG_JOB_ST.review.label, AG_JOB_ST.review.color); return;
+    }
+    if (/جاهز|النهائية|النهائي/.test(msg) && a && a.mgr) {
+      const fin = /النهائي/.test(msg); vis(m.carry, 1); vis(m.df, 0); setSt(m, fin ? "بيسلّم النهائي" : "بيوصّل لفهد", "#fb923c");
+      await walkTo(m, [[m.pos[0], corr0], [110, corr0]]); m.curCorr = corr0; chk(g); vis(m.carry, 0);
+      trayN.textContent = fin ? "✓" : String(jobs.filter((j) => j.status === "review").length || jobs.length || 1); vis(tray, 1);
+      say(m, fin ? "النسخة النهائية" : "جاهز لمراجعتك"); await wait(1400); chk(g); say(m, ""); await home(m); chk(g); return;
+    }
+    if (a) { say(a, msg.length > 22 ? msg.slice(0, 21) + "…" : msg); await wait(1300); chk(g); say(a, ""); }
+  }
+  async function drain() {
+    if (busy) return; busy = true; const g = gen;
+    try { while (queue.length) await animate(queue.shift(), g); } catch (e) { /* superseded */ }
+    if (g === gen) { busy = false; applyStatic(); }
+  }
+  const asc = (evs) => [...(evs || [])].sort((x, y) => (x.created_at < y.created_at ? -1 : x.created_at > y.created_at ? 1 : (x.id > y.id ? 1 : -1)));
+  let agentKey = "";
+  return {
+    update(data) {
+      const key = (data.agents || []).filter((a) => a.active !== false).map((a) => a.slug + ":" + a.name + ":" + a.color + ":" + (a.avatar ? a.avatar.length + a.avatar.slice(-24) : "")).join("|");
+      if (key !== agentKey) { agentKey = key; gen++; busy = false; queue = []; build(data.agents || []); }
+      const tid = data.task ? data.task.id : null;
+      D = data;
+      if (tid !== taskId) { taskId = tid; gen++; busy = false; queue = []; seen = new Set((data.events || []).map((e) => e.id)); applyStatic(); return; }
+      const fresh = asc(data.events).filter((e) => !seen.has(e.id)); fresh.forEach((e) => seen.add(e.id));
+      if (fresh.length) { queue.push(...fresh); drain(); } else if (!busy) applyStatic();
+    },
+    replay() { if (!D || !D.task) return; gen++; busy = false; queue = []; clean();
+      for (const k of order) { const a = A[k]; if (!a.mgr && !(D.jobs || []).some((j) => j.agent_slug === k)) a.g.setAttribute("opacity", 0.45); }
+      wbSet(D.task.title, "إعادة تمثيل…", 0); queue = asc(D.events); drain(); },
+    setSpeed(v) { speed = v; },
+    destroy() { alive = false; cancelAnimationFrame(raf); },
+  };
+}
+
+function AgencyOffice({ agents, jobs, task, events }) {
+  const svgRef = useRef(null), camRef = useRef(null);
+  const [speed, setSpeed] = useState(1);
+  const [lastEv, setLastEv] = useState(null);
+  useEffect(() => {
+    const cam = createAgCamera(svgRef.current, (ev) => setLastEv(ev));
+    camRef.current = cam;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) cam.setSpeed(4);
+    return () => cam.destroy();
+  }, []);
+  useEffect(() => { if (camRef.current) camRef.current.update({ agents, jobs, task, events }); }, [agents, jobs, task, events]);
+  useEffect(() => { if (camRef.current) camRef.current.setSpeed(speed); }, [speed]);
+  const latest = lastEv || (events && events[0]) || null;
   return (
-    <div className="border p-3" style={{ clipPath: clipBig, borderColor: "rgba(255,107,74,0.35)", background: "repeating-conic-gradient(#1a2433 0% 25%, #16202d 0% 50%) 0 0 / 36px 36px" }}>
-      {mgr && <div className="flex justify-center mb-3">{desk(mgr, 0, mgrBusy ? "busy" : task ? "done" : "idle", task ? (task.status === "new" ? "هيستلم المهمة في الجولة الجاية" : null) : null)}</div>}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {staff.map((a, i) => {
-          const js = jobFor(a.slug);
-          const order = ["working", "revision", "review", "queued", "approved"];
-          const st = js.length ? order.find((o) => js.some((j) => j.status === o)) : "idle";
-          return desk(a, i + 1, st, js[0] ? js[0].title : null);
-        })}
+    <div className="border p-2" style={{ clipPath: clipBig, borderColor: "rgba(255,107,74,0.35)", background: "#101826" }}>
+      <svg ref={svgRef} dir="ltr" style={{ direction: "ltr", display: "block", width: "100%", height: "auto", fontFamily: "inherit" }} viewBox="0 0 1000 500" role="img" aria-label="كاميرا المكتب: حركة الموظفين لايف" />
+      <div className="flex flex-wrap items-center gap-2 px-1 pt-2">
+        <span className="flex items-center gap-1.5 text-[11px] text-rose-300"><span className="w-2 h-2 rounded-full bg-rose-500 ag-rec-dot" /> لايف</span>
+        {latest && <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">{latest.message} · {agTimeAgo(latest.created_at)}</span>}
+        <div className="flex gap-1 ms-auto">
+          <button onClick={() => camRef.current && camRef.current.replay()} className="text-[11px] px-2.5 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>إعادة المهمة</button>
+          {[1, 2, 4].map((v) => <button key={v} onClick={() => setSpeed(v)} className="text-[11px] px-2 py-1.5 border" style={{ clipPath: clip, borderColor: v === speed ? "#fb923c" : "rgba(148,163,184,0.3)", color: v === speed ? "#fdba74" : "#94a3b8" }}>{v}×</button>)}
+        </div>
       </div>
     </div>
   );
@@ -758,7 +958,7 @@ function AgencyJob({ job, agent, onApprove, onRevise }) {
   return (
     <div className="border" style={{ borderColor: st.color + "55", clipPath: clip, background: "rgba(15,23,42,0.5)" }}>
       <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-3 py-2.5 text-right">
-        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: agent ? agent.color : "#64748b" }} />
+        <AgAvatar agent={agent || { color: "#64748b" }} size={24} />
         <span className="text-sm text-slate-100 shrink-0">{agent ? agent.name : job.agent_slug}</span>
         <span className="text-xs text-slate-400 truncate flex-1">{job.title}</span>
         {job.revision_count > 0 && <span className="text-[10px] text-cyan-300 shrink-0">تعديل {job.revision_count}</span>}
@@ -789,10 +989,33 @@ function AgencyJob({ job, agent, onApprove, onRevise }) {
   );
 }
 
+const AG_ICONS = ["🧠","🔍","✍️","🎯","🎨","🎬","📈","📣","💼","🤖","👑","⚡"];
+const agIsImg = (v) => typeof v === "string" && /^(data:image\/|https:\/\/)/.test(v);
+function AgAvatar({ agent, size = 22 }) {
+  const v = agent && agent.avatar;
+  const ring = { width: size, height: size, borderRadius: "50%", border: `2px solid ${(agent && agent.color) || "#64748b"}`, flex: "none" };
+  if (agIsImg(v)) return <img src={v} alt="" style={{ ...ring, objectFit: "cover" }} />;
+  if (v) return <span style={{ ...ring, display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.55, background: "#0b1220" }}>{v}</span>;
+  return <span style={{ ...ring, width: size * 0.5, height: size * 0.5, border: 0, background: (agent && agent.color) || "#64748b" }} />;
+}
+function agResizeImage(fileObj) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onerror = rej;
+    r.onload = () => { const img = new Image(); img.onerror = rej; img.onload = () => {
+      const S = 128, c = document.createElement("canvas"); c.width = S; c.height = S;
+      const k = Math.max(S / img.width, S / img.height), w = img.width * k, h = img.height * k;
+      c.getContext("2d").drawImage(img, (S - w) / 2, (S - h) / 2, w, h);
+      res(c.toDataURL("image/jpeg", 0.82));
+    }; img.src = r.result; };
+    r.readAsDataURL(fileObj);
+  });
+}
+
 function AgencyAgents({ agents, reload }) {
   const [edit, setEdit] = useState(null);
   const save = async () => {
-    const row = { name: edit.name.trim(), role: edit.role.trim(), instructions: edit.instructions, color: edit.color, active: edit.active };
+    const row = { name: edit.name.trim(), role: edit.role.trim(), instructions: edit.instructions, color: edit.color, active: edit.active, avatar: edit.avatar || null };
     if (!row.name) return;
     if (edit.id) await supabase.from("agency_agents").update(row).eq("id", edit.id);
     else await supabase.from("agency_agents").insert({ ...row, slug: "agent-" + Date.now().toString(36), sort: agents.length + 1 });
@@ -802,7 +1025,7 @@ function AgencyAgents({ agents, reload }) {
     <div className="flex flex-col gap-2">
       {agents.map((a) => (
         <button key={a.id} onClick={() => setEdit({ ...a })} className="flex items-center gap-2 border px-3 py-2 text-right" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.2)", opacity: a.active ? 1 : 0.5 }}>
-          <span className="w-2.5 h-2.5 rounded-full" style={{ background: a.color }} />
+          <AgAvatar agent={a} size={26} />
           <span className="text-sm text-slate-100">{a.name}</span>
           <span className="text-xs text-slate-400 flex-1 truncate">{a.role}</span>
           <Pencil size={14} className="text-slate-500" />
@@ -815,6 +1038,17 @@ function AgencyAgents({ agents, reload }) {
             <input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="الاسم" className="bg-slate-900 border border-slate-700 px-2 py-2 text-base text-slate-100" />
             <input value={edit.role} onChange={(e) => setEdit({ ...edit, role: e.target.value })} placeholder="الدور" className="bg-slate-900 border border-slate-700 px-2 py-2 text-base text-slate-100" />
             <input type="color" value={edit.color} onChange={(e) => setEdit({ ...edit, color: e.target.value })} className="w-full h-full bg-transparent" aria-label="اللون" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <AgAvatar agent={edit} size={40} />
+            <div className="flex flex-wrap gap-1">
+              {AG_ICONS.map((ic) => <button key={ic} type="button" onClick={() => setEdit({ ...edit, avatar: ic })} className="w-9 h-9 text-lg border" style={{ clipPath: clip, borderColor: edit.avatar === ic ? "#fb923c" : "rgba(148,163,184,0.25)", background: "rgba(15,23,42,0.6)" }} aria-label={"أيقونة " + ic}>{ic}</button>)}
+            </div>
+            <label className="text-xs px-3 py-2 border text-slate-300 cursor-pointer" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.35)" }}>
+              ارفع صورة
+              <input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return; try { const url = await agResizeImage(f); setEdit((x) => ({ ...x, avatar: url })); } catch (er) { /* unreadable image */ } }} />
+            </label>
+            {edit.avatar && <button type="button" onClick={() => setEdit({ ...edit, avatar: null })} className="text-xs px-3 py-2 border border-slate-600 text-slate-400" style={{ clipPath: clip }}>شيل الصورة</button>}
           </div>
           <textarea value={edit.instructions} onChange={(e) => setEdit({ ...edit, instructions: e.target.value })} rows={10} className="bg-slate-900 border border-slate-700 px-3 py-2 text-sm leading-6 text-slate-100" />
           {!edit.is_manager && <label className="flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={edit.active} onChange={(e) => setEdit({ ...edit, active: e.target.checked })} /> شغال في الفريق</label>}
@@ -926,7 +1160,7 @@ function AgencyTab({ projects = [], updateProjects }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <style>{`.ag-busy .ag-sprite{animation:agbob .45s steps(2) infinite}.ag-busy .ag-mon{animation:agscr 1s steps(3) infinite}@keyframes agbob{50%{transform:translateY(-3px)}}@keyframes agscr{33%{background:#7ee0d6}66%{background:#3bb3a8}}@media (prefers-reduced-motion:reduce){.ag-busy .ag-sprite,.ag-busy .ag-mon{animation:none}}.ag-md h1,.ag-md h2{font-size:17px;color:#fdba74;margin:14px 0 6px}.ag-md h3{font-size:15px;color:#e2e8f0;margin:10px 0 4px}.ag-md ul,.ag-md ol{padding-inline-start:20px;list-style:revert}.ag-md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:12px;margin:8px 0}.ag-md td,.ag-md th{border:1px solid #334155;padding:4px 6px;vertical-align:top}.ag-md pre{direction:ltr;text-align:left;background:#0b1220;padding:8px;overflow-x:auto;font-size:12px}.ag-md a{color:#fb923c}.ag-md blockquote{border-inline-start:3px solid #fb923c;padding-inline-start:8px;color:#94a3b8}`}</style>
+      <style>{`.ag-cam-busy{animation:agbob .45s steps(2) infinite}.ag-typing circle{animation:agdot 1s infinite}.ag-typing circle:nth-child(2){animation-delay:.15s}.ag-typing circle:nth-child(3){animation-delay:.3s}@keyframes agdot{50%{transform:translateY(-4px)}}.ag-rec,.ag-rec-dot{animation:agrec 1.4s infinite}@keyframes agrec{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.ag-cam-busy,.ag-typing circle,.ag-rec,.ag-rec-dot{animation:none}}.ag-busy .ag-sprite{animation:agbob .45s steps(2) infinite}.ag-busy .ag-mon{animation:agscr 1s steps(3) infinite}@keyframes agbob{50%{transform:translateY(-3px)}}@keyframes agscr{33%{background:#7ee0d6}66%{background:#3bb3a8}}@media (prefers-reduced-motion:reduce){.ag-busy .ag-sprite,.ag-busy .ag-mon{animation:none}}.ag-md h1,.ag-md h2{font-size:17px;color:#fdba74;margin:14px 0 6px}.ag-md h3{font-size:15px;color:#e2e8f0;margin:10px 0 4px}.ag-md ul,.ag-md ol{padding-inline-start:20px;list-style:revert}.ag-md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:12px;margin:8px 0}.ag-md td,.ag-md th{border:1px solid #334155;padding:4px 6px;vertical-align:top}.ag-md pre{direction:ltr;text-align:left;background:#0b1220;padding:8px;overflow-x:auto;font-size:12px}.ag-md a{color:#fb923c}.ag-md blockquote{border-inline-start:3px solid #fb923c;padding-inline-start:8px;color:#94a3b8}`}</style>
 
       <Panel className="p-4">
         <CornerTicks />
@@ -987,7 +1221,7 @@ function AgencyTab({ projects = [], updateProjects }) {
               </div>
               <span className="text-xs px-2 py-1 border" style={{ color: tst.color, borderColor: tst.color + "66", clipPath: clip }}>{tst.label}</span>
             </div>
-            <AgencyOffice agents={agents} jobs={jobs} task={task} />
+            <AgencyOffice agents={agents} jobs={jobs} task={task} events={events} />
             {task.status === "new" && <div className="text-xs text-slate-400 mt-3">المهمة في الطابور. المدير هيستلمها في جولته الجاية (كل ساعة){lastPing ? `، آخر حركة ${agTimeAgo(lastPing)}` : ""}.</div>}
             {inReview > 0 && (
               <div className="flex flex-wrap items-center gap-2 mt-3">
