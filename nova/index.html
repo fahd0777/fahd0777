@@ -756,7 +756,7 @@ function createAgCamera(svg, onTick) {
     const mgr = agents.find((a) => a.is_manager) || { slug: "manager", name: "المدير", color: "#fb923c" };
     const staff = agents.filter((a) => !a.is_manager && a.active !== false);
     const pairs = Math.max(1, Math.ceil(staff.length / 6));
-    H = 200 + pairs * 310; corr0 = 350;
+    const lastN = staff.length - (pairs - 1) * 6; H = 200 + (pairs - 1) * 310 + (lastN > 3 ? 300 : 180); corr0 = 350;
     svg.setAttribute("viewBox", `0 0 1000 ${H}`);
     const defs = el("defs", {}, svg);
     const pat = el("pattern", { id: "agTiles", width: 36, height: 36, patternUnits: "userSpaceOnUse" }, defs);
@@ -950,8 +950,8 @@ function AgencyOffice({ agents, jobs, task, events }) {
   );
 }
 
-function AgencyJob({ job, agent, onApprove, onRevise }) {
-  const [open, setOpen] = useState(job.status === "review");
+function AgencyJob({ job, agent, onApprove, onRevise, defaultOpen = true }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [fb, setFb] = useState("");
   const [asking, setAsking] = useState(false);
   const st = AG_JOB_ST[job.status] || AG_JOB_ST.queued;
@@ -1076,6 +1076,8 @@ function AgencyTab({ projects = [], updateProjects }) {
   const [err, setErr] = useState("");
   const [showAgents, setShowAgents] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [jobsOpen, setJobsOpen] = useState(() => { try { return localStorage.getItem("nova:agencyJobsOpen") !== "0"; } catch (e) { return true; } });
+  const [jobsOpenV, setJobsOpenV] = useState(0);
 
   const loadAll = useCallback(async () => {
     const [a, t] = await Promise.all([
@@ -1249,7 +1251,10 @@ function AgencyTab({ projects = [], updateProjects }) {
           {jobs.length > 0 && (
             <div className="flex flex-col gap-2">
               <SectionTitle color="#fb923c">شغل الفريق</SectionTitle>
-              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0)} job={j} agent={agentBy(j.agent_slug)} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
+              <div className="flex justify-end">
+                <button onClick={() => { const v = !jobsOpen; setJobsOpen(v); setJobsOpenV((x) => x + 1); try { localStorage.setItem("nova:agencyJobsOpen", v ? "1" : "0"); } catch (e) { /* ignore */ } }} className="flex items-center gap-1 text-[11px] px-3 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>{jobsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{jobsOpen ? "اقفل الكل" : "افتح الكل"}</button>
+              </div>
+              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={jobsOpen} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
             </div>
           )}
 
