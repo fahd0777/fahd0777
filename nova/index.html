@@ -1164,6 +1164,8 @@ function AgencyTab({ projects = [], updateProjects }) {
   const [tplPick, setTplPick] = useState("");
   const [tplNaming, setTplNaming] = useState(false);
   const [tplName, setTplName] = useState("");
+  const [newTpl, setNewTpl] = useState(null);
+  const createTpl = () => { if (!newTpl) return; const n = newTpl.name.trim().slice(0, 40); if (!n) return; const next = [...myTpls.filter((t) => t.name !== n), { name: n, title: newTpl.title.trim(), brief: newTpl.brief }]; saveTpls(next); setNewTpl(null); setTplPick("m:" + next.findIndex((t) => t.name === n)); };
   const pickTpl = (v) => { setTplPick(v); if (!v) return; const [kind, i] = v.split(":"); const t = kind === "b" ? AG_TEMPLATES[+i] : myTpls[+i]; if (t) useTpl(t); };
   const saveTplNow = () => { const n = (tplName || title).trim().slice(0, 40); if (!n || !title.trim()) return; const next = [...myTpls.filter((t) => t.name !== n), { name: n, title: title.trim(), brief }]; saveTpls(next); setTplNaming(false); setTplName(""); setTplPick("m:" + next.findIndex((t) => t.name === n)); };
 
@@ -1285,8 +1287,21 @@ function AgencyTab({ projects = [], updateProjects }) {
                 )}
               </select>
               {tplPick.startsWith("m:") && <button onClick={() => { const i = +tplPick.split(":")[1]; saveTpls(myTpls.filter((_, j) => j !== i)); setTplPick(""); }} className="text-xs px-3 py-2 border text-rose-300" style={{ clipPath: clip, borderColor: "rgba(251,113,133,0.45)" }}>امسح القالب ده</button>}
-              {!tplNaming && <button onClick={() => { setTplNaming(true); setTplName(title.trim().slice(0, 40)); }} disabled={!title.trim()} title={title.trim() ? "" : "اكتب عنوان وبريف الأول"} className="text-xs px-3 py-2 border border-dashed text-slate-300 disabled:opacity-40" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.45)" }}>+ احفظ كقالب</button>}
+              <button onClick={() => { setTplNaming(false); setNewTpl(newTpl ? null : { name: "", title: "", brief: "الهدف: \nالجمهور: \nالمنصة: \nالميزانية: \nالمطلوب: \n\nالفريق المقترح: " }); }} className="text-xs px-3 py-2 border text-orange-200" style={{ clipPath: clip, borderColor: "rgba(251,146,60,0.6)", background: "rgba(251,146,60,0.12)" }}><Plus size={13} className="inline -mt-0.5" /> إنشاء قالب</button>
+              {!tplNaming && !newTpl && <button onClick={() => { setTplNaming(true); setTplName(title.trim().slice(0, 40)); }} disabled={!title.trim()} title={title.trim() ? "" : "اكتب عنوان وبريف الأول"} className="text-xs px-3 py-2 border border-dashed text-slate-300 disabled:opacity-40" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.45)" }}>+ احفظ كقالب</button>}
             </div>
+            {newTpl && (
+              <div className="border p-3 flex flex-col gap-2" style={{ clipPath: clipBig, borderColor: "rgba(251,146,60,0.45)", background: "rgba(15,23,42,0.7)" }}>
+                <div className="text-sm text-orange-300">قالب جديد</div>
+                <input value={newTpl.name} onChange={(e) => setNewTpl({ ...newTpl, name: e.target.value })} placeholder="اسم القالب (بيظهر في القايمة)" className={inputCls} autoFocus />
+                <input value={newTpl.title} onChange={(e) => setNewTpl({ ...newTpl, title: e.target.value })} placeholder="بداية عنوان المهمة: مثلًا «حملة رمضان لـ »" className={inputCls} />
+                <textarea value={newTpl.brief} onChange={(e) => setNewTpl({ ...newTpl, brief: e.target.value })} rows={7} placeholder="الأسئلة اللي هتتملا كل مرة، والمطلوب، والفريق المقترح" className={inputCls} />
+                <div className="flex gap-2">
+                  <button onClick={createTpl} disabled={!newTpl.name.trim()} className="text-xs px-4 py-2 bg-orange-500 text-white disabled:opacity-40" style={{ clipPath: clip }}>حفظ القالب</button>
+                  <button onClick={() => setNewTpl(null)} className="text-xs px-4 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>إلغاء</button>
+                </div>
+              </div>
+            )}
             {tplNaming && (
               <div className="flex flex-wrap gap-2 items-center">
                 <input value={tplName} onChange={(e) => setTplName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && saveTplNow()} placeholder="اسم القالب" className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100" autoFocus />
