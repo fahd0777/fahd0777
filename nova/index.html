@@ -68,7 +68,7 @@ import DOMPurify from "dompurify";
 import {
   Zap, Clock3, CheckCircle2, Circle, Trash2, Plus, AlertTriangle, Radio,
   Loader2, Folder, Calendar, BookOpen, ChevronDown, ChevronRight, ChevronLeft, ChevronUp,
-  X, Sparkles, Bell, Wallet, Sun, Flame, Users, User, LayoutDashboard, Search, Repeat, ListChecks, Target, Dumbbell, RefreshCw, Download, Upload, ArrowLeftRight, Briefcase, Pencil,
+  X, Check, Sparkles, Bell, Wallet, Sun, Flame, Users, User, LayoutDashboard, Search, Repeat, ListChecks, Target, Dumbbell, RefreshCw, Download, Upload, ArrowLeftRight, Briefcase, Pencil,
   Mail, Lock, LogOut, Settings,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
@@ -959,14 +959,25 @@ function AgencyOffice({ agents, jobs, task, events }) {
   );
 }
 
-function AgencyJob({ job, agent, onApprove, onRevise, defaultOpen = true }) {
+function AgDelBtn({ onConfirm, label = "مسح", small }) {
+  const [ask, setAsk] = useState(false);
+  useEffect(() => { if (!ask) return; const t = setTimeout(() => setAsk(false), 7000); return () => clearTimeout(t); }, [ask]);
+  return (
+    <button onClick={(e) => { e.stopPropagation(); if (!ask) { setAsk(true); return; } setAsk(false); onConfirm(); }} className={(small ? "text-[11px] px-2.5 py-1.5" : "text-xs px-3 py-2") + " border flex items-center gap-1"} style={{ clipPath: clip, borderColor: "rgba(251,113,133,0.5)", color: ask ? "#fff" : "#fda4af", background: ask ? "#e11d48" : "transparent" }}>
+      <Trash2 size={13} /> {ask ? "متأكد؟ اضغط تاني" : label}
+    </button>
+  );
+}
+
+function AgencyJob({ job, agent, onApprove, onRevise, onDelete, selectMode, selected, onToggleSelect, defaultOpen = true }) {
   const [open, setOpen] = useState(defaultOpen);
   const [fb, setFb] = useState("");
   const [asking, setAsking] = useState(false);
   const st = AG_JOB_ST[job.status] || AG_JOB_ST.queued;
   return (
     <div className="border" style={{ borderColor: st.color + "55", clipPath: clip, background: "rgba(15,23,42,0.5)" }}>
-      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-2 px-3 py-2.5 text-right">
+      <button onClick={() => (selectMode ? onToggleSelect() : setOpen((o) => !o))} className="w-full flex items-center gap-2 px-3 py-2.5 text-right" style={selectMode && selected ? { background: "rgba(225,29,72,0.12)" } : undefined}>
+        {selectMode && <span className="w-5 h-5 border-2 shrink-0 flex items-center justify-center" style={{ borderColor: selected ? "#fb7185" : "#64748b", background: selected ? "#e11d48" : "transparent" }}>{selected && <Check size={13} className="text-white" />}</span>}
         {job.status === "approved" ? <CheckCircle2 size={22} className="text-emerald-400 shrink-0" /> : <AgAvatar agent={agent || { color: "#64748b" }} size={24} />}
         <span className="text-sm text-slate-100 shrink-0">{agent ? agent.name : job.agent_slug}</span>
         <span className="text-xs text-slate-400 truncate flex-1">{job.title}</span>
@@ -981,13 +992,12 @@ function AgencyJob({ job, agent, onApprove, onRevise, defaultOpen = true }) {
           {job.feedback && job.status !== "approved" && <div className="mt-2 text-xs text-cyan-300">طلب التعديل: {job.feedback}</div>}
           {job.qa_notes && <details className="mt-2 text-xs text-emerald-200/90"><summary className="cursor-pointer">ملاحظات مراجع الجودة{job.qa_rounds > 0 ? " (رجّعه مرة واتعدّل)" : ""}</summary><div className="mt-1"><AgMarkdown text={job.qa_notes} /></div></details>}
           {job.output ? <div className="mt-3"><AgMarkdown text={job.output} /></div> : <div className="mt-3 text-xs text-slate-500">لسه مسلّمش.</div>}
-          {job.output && (
-            <div className="flex flex-wrap gap-2 mt-3">
-              <button onClick={() => { try { navigator.clipboard.writeText(job.output); } catch (e) { /* ignore */ } }} className="text-xs px-3 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>نسخ</button>
-              {job.status === "review" && <button onClick={onApprove} className="text-xs px-3 py-2 border text-emerald-300" style={{ clipPath: clip, borderColor: "rgba(52,211,153,0.5)" }}>موافق</button>}
-              {(job.status === "review" || job.status === "approved") && <button onClick={() => setAsking((x) => !x)} className="text-xs px-3 py-2 border text-amber-300" style={{ clipPath: clip, borderColor: "rgba(251,191,36,0.5)" }}>اطلب تعديل</button>}
-            </div>
-          )}
+          <div className="flex flex-wrap gap-2 mt-3">
+            {job.output && <button onClick={() => { try { navigator.clipboard.writeText(job.output); } catch (e) { /* ignore */ } }} className="text-xs px-3 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>نسخ</button>}
+            {job.output && job.status === "review" && <button onClick={onApprove} className="text-xs px-3 py-2 border text-emerald-300" style={{ clipPath: clip, borderColor: "rgba(52,211,153,0.5)" }}>موافق</button>}
+            {job.output && (job.status === "review" || job.status === "approved") && <button onClick={() => setAsking((x) => !x)} className="text-xs px-3 py-2 border text-amber-300" style={{ clipPath: clip, borderColor: "rgba(251,191,36,0.5)" }}>اطلب تعديل</button>}
+            {onDelete && <span className="ms-auto"><AgDelBtn onConfirm={onDelete} label="امسح الشغل ده" /></span>}
+          </div>
           {asking && (
             <div className="mt-2 flex flex-col gap-2">
               <textarea value={fb} onChange={(e) => setFb(e.target.value)} rows={3} placeholder="عايز إيه يتغيّر بالظبط؟" className="w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100" />
@@ -1158,6 +1168,10 @@ function AgencyTab({ projects = [], updateProjects }) {
   const [projFilter, setProjFilter] = useState("");
   const [taskQuery, setTaskQuery] = useState("");
   const [showOld, setShowOld] = useState(false);
+  const [jobSelMode, setJobSelMode] = useState(false);
+  const [jobSel, setJobSel] = useState([]);
+  const [taskSelMode, setTaskSelMode] = useState(false);
+  const [taskSel, setTaskSel] = useState([]);
   useEffect(() => { (async () => { try { const r = await window.storage.get(AG_TPL_KEY); if (r) setMyTpls(JSON.parse(r.value) || []); } catch (e) { /* offline */ } })(); }, []);
   const saveTpls = (next) => { setMyTpls(next); window.storage.set(AG_TPL_KEY, JSON.stringify(next)).catch(() => {}); };
   const useTpl = (t) => { setTitle(t.title || ""); setBrief(t.brief || ""); };
@@ -1218,6 +1232,22 @@ function AgencyTab({ projects = [], updateProjects }) {
     await supabase.from("agency_events").insert({ task_id: data.id, agent_slug: "manager", message: "المهمة وصلت للمدير" });
     if (pt && updateProjects) updateProjects(projects.map((x) => (x.id === pr.id ? { ...x, tasks: (x.tasks || []).map((t) => (t.id === pt.id ? { ...t, agencyTaskId: data.id } : t)) } : x)));
     setTitle(""); setBrief(""); setProjectId(""); setPtaskId(""); setSel(data.id); loadAll();
+  };
+  const deleteJobs = async (ids) => {
+    if (!ids.length || !task) return;
+    const { error } = await supabase.from("agency_jobs").delete().in("id", ids);
+    if (error) { setErr(error.message); return; }
+    const remaining = jobs.filter((j) => !ids.includes(j.id));
+    if (task.status === "review" && remaining.length && remaining.every((j) => j.status === "approved")) await afterApprove(ids);
+    setJobSel([]); setJobSelMode(false); loadTask(task.id); loadAll();
+  };
+  const deleteTasks = async (ids) => {
+    if (!ids.length) return;
+    const { error } = await supabase.from("agency_tasks").delete().in("id", ids);
+    if (error) { setErr(error.message); return; }
+    if (updateProjects && projects.some((pr) => (pr.tasks || []).some((x) => ids.includes(x.agencyTaskId)))) updateProjects(projects.map((pr) => ({ ...pr, tasks: (pr.tasks || []).map((x) => { if (!ids.includes(x.agencyTaskId)) return x; const { agencyTaskId, doneByAgency, ...rest } = x; return rest; }) })));
+    if (ids.includes(sel)) setSel(null);
+    setTaskSel([]); setTaskSelMode(false); loadAll();
   };
   const setTaskStatus = (status) => supabase.from("agency_tasks").update({ status }).eq("id", task.id);
   const markProjectDone = (t) => {
@@ -1359,6 +1389,15 @@ function AgencyTab({ projects = [], updateProjects }) {
                   <span className="text-[10px] px-1.5" style={{ background: k === "waiting" && counts[k] ? "#fb7185" : "rgba(148,163,184,0.2)", color: k === "waiting" && counts[k] ? "#fff" : "inherit" }}>{counts[k]}</span>
                 </button>
               ))}
+              {taskSelMode ? (
+                <span className="flex flex-wrap gap-1.5">
+                  <button onClick={() => setTaskSel(taskSel.length === list.length ? [] : list.map((t) => t.id))} className="text-[11px] px-2.5 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>{taskSel.length === list.length && list.length ? "شيل التحديد" : "حدد الكل"}</button>
+                  {taskSel.length > 0 && <AgDelBtn small onConfirm={() => deleteTasks(taskSel)} label={`امسح المحدد (${taskSel.length})`} />}
+                  <button onClick={() => { setTaskSelMode(false); setTaskSel([]); }} className="text-[11px] px-2.5 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>إلغاء</button>
+                </span>
+              ) : (
+                <button onClick={() => setTaskSelMode(true)} className="text-[11px] px-2.5 py-1.5 border text-slate-400" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.25)" }}>تحديد</button>
+              )}
               {projNames.length > 0 && (
                 <select value={projFilter} onChange={(e) => setProjFilter(e.target.value)} className="ms-auto bg-slate-900/80 border border-slate-700 px-2 py-1.5 text-sm text-slate-200 max-w-[180px]">
                   <option value="">كل المشاريع</option>
@@ -1373,8 +1412,8 @@ function AgencyTab({ projects = [], updateProjects }) {
                   const st = AG_TASK_ST[t.status] || AG_TASK_ST.new;
                   const fin = t.status === "done" || t.status === "finalizing";
                   return (
-                    <button key={t.id} onClick={() => setSel(t.id)} className="shrink-0 text-right border px-3 py-2 min-w-[150px] max-w-[220px]" style={{ scrollSnapAlign: "start", clipPath: clip, borderColor: t.id === sel ? "#fb923c" : "rgba(148,163,184,0.2)", background: t.id === sel ? "rgba(251,146,60,0.1)" : "rgba(15,23,42,0.4)" }}>
-                      <div className="text-sm text-slate-100 truncate flex items-center gap-1">{fin && <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />}<span className="truncate">{t.title}</span></div>
+                    <button key={t.id} onClick={() => (taskSelMode ? setTaskSel((x) => (x.includes(t.id) ? x.filter((y) => y !== t.id) : [...x, t.id])) : setSel(t.id))} className="shrink-0 text-right border px-3 py-2 min-w-[150px] max-w-[220px]" style={{ scrollSnapAlign: "start", clipPath: clip, borderColor: taskSelMode && taskSel.includes(t.id) ? "#fb7185" : t.id === sel ? "#fb923c" : "rgba(148,163,184,0.2)", background: taskSelMode && taskSel.includes(t.id) ? "rgba(225,29,72,0.14)" : t.id === sel ? "rgba(251,146,60,0.1)" : "rgba(15,23,42,0.4)" }}>
+                      <div className="text-sm text-slate-100 truncate flex items-center gap-1">{taskSelMode && <span className="w-4 h-4 border-2 shrink-0 flex items-center justify-center" style={{ borderColor: taskSel.includes(t.id) ? "#fb7185" : "#64748b", background: taskSel.includes(t.id) ? "#e11d48" : "transparent" }}>{taskSel.includes(t.id) && <Check size={11} className="text-white" />}</span>}{fin && <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />}<span className="truncate">{t.title}</span></div>
                       <div className="text-[11px] truncate" style={{ color: fin ? "#34d399" : st.color }}>{fin ? (t.status === "done" ? "خلصت" : "خلصت · المدير بيكتب الملخص") : st.label}{t.client_name ? " · " + t.client_name : ""}</div>
                     </button>
                   );
@@ -1427,10 +1466,19 @@ function AgencyTab({ projects = [], updateProjects }) {
           {jobs.length > 0 && (
             <div className="flex flex-col gap-2">
               <SectionTitle color="#fb923c">شغل الفريق</SectionTitle>
-              <div className="flex justify-end">
+              <div className="flex flex-wrap justify-end gap-2">
+                {jobSelMode ? (
+                  <>
+                    <button onClick={() => setJobSel(jobSel.length === jobs.length ? [] : jobs.map((j) => j.id))} className="text-[11px] px-3 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>{jobSel.length === jobs.length ? "شيل التحديد" : "حدد الكل"}</button>
+                    {jobSel.length > 0 && <AgDelBtn small onConfirm={() => deleteJobs(jobSel)} label={`امسح المحدد (${jobSel.length})`} />}
+                    <button onClick={() => { setJobSelMode(false); setJobSel([]); }} className="text-[11px] px-3 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>إلغاء</button>
+                  </>
+                ) : (
+                  <button onClick={() => setJobSelMode(true)} className="text-[11px] px-3 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>تحديد</button>
+                )}
                 <button onClick={() => { const v = !jobsOpen; setJobsOpen(v); setJobsOpenV((x) => x + 1); try { localStorage.setItem("nova:agencyJobsOpen", v ? "1" : "0"); } catch (e) { /* ignore */ } }} className="flex items-center gap-1 text-[11px] px-3 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>{jobsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{jobsOpen ? "اقفل الكل" : "افتح الكل"}</button>
               </div>
-              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={jobsOpen && j.status !== "approved"} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
+              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={jobsOpen && j.status !== "approved"} selectMode={jobSelMode} selected={jobSel.includes(j.id)} onToggleSelect={() => setJobSel((x) => (x.includes(j.id) ? x.filter((y) => y !== j.id) : [...x, j.id]))} onDelete={() => deleteJobs([j.id])} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
             </div>
           )}
 
