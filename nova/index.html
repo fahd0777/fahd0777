@@ -76,9 +76,12 @@ import {
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
 /* ---------------- Supabase-backed storage (replaces the Claude-artifact window.storage) ---------------- */
+// Supabase is reached through a Cloudflare Worker proxy so Nova works on networks that block *.supabase.co.
+// storageKey is pinned to the original project key so existing sign-ins keep working.
 const supabase = createClient(
-  "https://kwcvhkpcprvnhmbqbqof.supabase.co",
-  "sb_publishable_gNQosyu4VlClelMORr7JLA_Zi0opb-J"
+  "https://hello-world-snowy-cherry-3984.fahdibrahim888.workers.dev",
+  "sb_publishable_gNQosyu4VlClelMORr7JLA_Zi0opb-J",
+  { auth: { storageKey: "sb-kwcvhkpcprvnhmbqbqof-auth-token" } }
 );
 
 window.storage = {
