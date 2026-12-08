@@ -21,7 +21,9 @@
     "lucide-react": "https://esm.sh/lucide-react@0.383.0?external=react",
     "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2",
     "marked": "https://esm.sh/marked@12.0.2",
-    "dompurify": "https://esm.sh/dompurify@3.1.6"
+    "dompurify": "https://esm.sh/dompurify@3.1.6",
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
   }
 }
 </script>
@@ -820,7 +822,7 @@ function createAgCamera(svg, onTick) {
       const bt = el("text", { y: 4, "text-anchor": "middle", "font-size": 14, "font-weight": 700, fill: "#f1f5f9" }, bub);
       const ty = el("g", { opacity: 0, class: "ag-typing" }, bub);
       [-12, 0, 12].forEach((x) => el("circle", { cx: x, cy: -1, r: 3.5, fill: a.color || "#fb923c" }, ty));
-      A[k] = { slug: k, name: a.name, mgr: k === mgr.slug, x: s.x, y: s.y, corr: s.corr, curCorr: s.corr, deskG: d, scr, df, g, sp, carry, stT, bub, br, bt, ty, pos: [s.x, s.y] };
+      A[k] = { slug: k, name: a.name, color: a.color || "#fb923c", avatar: a.avatar || "", idx: i, desk: s.desk, deskW: w, mgr: k === mgr.slug, x: s.x, y: s.y, corr: s.corr, curCorr: s.corr, deskG: d, scr, df, g, sp, carry, stT, bub, br, bt, ty, pos: [s.x, s.y] };
       place(A[k], s.x, s.y); order.push(k);
     });
     A.__mgr = mgr.slug;
@@ -927,14 +929,284 @@ function createAgCamera(svg, onTick) {
       for (const k of order) { const a = A[k]; if (!a.mgr && !(D.jobs || []).some((j) => j.agent_slug === k)) a.g.setAttribute("opacity", 0.45); }
       wbSet(D.task.title, "إعادة تمثيل…", 0); queue = asc(D.events); drain(); },
     setSpeed(v) { speed = v; },
+    state() { return { A, order, H, corr0, fly, tray, trayN, wbT, wbS, wbBar }; },
     destroy() { alive = false; cancelAnimationFrame(raf); },
   };
 }
 
+/* ---------- 3D office: renders the same live camera state as a real 3D scene (three.js) ---------- */
+let agThreePromise = null;
+function agLoadThree() {
+  if (!agThreePromise) agThreePromise = Promise.all([import("three"), import("three/addons/controls/OrbitControls.js")]).then(([T, O]) => ({ THREE: T, OrbitControls: O.OrbitControls }));
+  return agThreePromise;
+}
+
+function createAg3D(lib, host, overlay, cam) {
+  const { THREE, OrbitControls } = lib;
+  const S = 0.01; // svg px -> 3D units
+  let H = 500, W3 = 10, D3 = 5;
+  const X = (x) => (x - 500) * S, Z = (y) => (y - H / 2) * S;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.35;
+  renderer.setClearColor(0x0b111c, 1);
+  host.appendChild(renderer.domElement);
+  renderer.domElement.style.display = "block";
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x0b111c, 18, 40);
+  const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.08; controls.enablePan = false;
+  controls.minPolarAngle = 0.25; controls.maxPolarAngle = 1.35; controls.minDistance = 3; controls.maxDistance = 22;
+  controls.enabled = false;
+
+  scene.add(new THREE.HemisphereLight(0xdbe6ff, 0x2a3446, 1.25));
+  const sun = new THREE.DirectionalLight(0xfff1e0, 2.2);
+  sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0005;
+  scene.add(sun, sun.target);
+  const warm = new THREE.PointLight(0xfb923c, 6, 6, 1.6); scene.add(warm);
+
+  let room = new THREE.Group(), people = new THREE.Group(); scene.add(room, people);
+  let P = {}, lastA = null, wbKey = "", wbCtx = null, wbTex = null, flyM = null, trayG = null, mgrDeskPos = null;
+  const geo = {
+    box: new THREE.BoxGeometry(1, 1, 1),
+    head: new THREE.SphereGeometry(0.13, 20, 16),
+    hair: new THREE.SphereGeometry(0.138, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    eye: new THREE.SphereGeometry(0.018, 8, 8),
+    torso: new THREE.CapsuleGeometry(0.135, 0.18, 6, 14),
+    limb: new THREE.CapsuleGeometry(0.045, 0.2, 4, 8),
+    shadow: new THREE.CircleGeometry(0.22, 24),
+  };
+  const mat = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.75, metalness: 0.05 }, o));
+  const box = (w, h, d, m, x, y, z, parent) => { const b = new THREE.Mesh(geo.box, m); b.scale.set(w, h, d); b.position.set(x, y, z); b.castShadow = true; b.receiveShadow = true; (parent || room).add(b); return b; };
+  const fileMat = mat(0xfb923c, { emissive: 0xfb923c, emissiveIntensity: 0.35 });
+  const fileMesh = (parent) => { const g = new THREE.Group(); const b = new THREE.Mesh(geo.box, fileMat); b.scale.set(0.16, 0.03, 0.2); b.castShadow = true; g.add(b); const l = new THREE.Mesh(geo.box, mat(0xffffff)); l.scale.set(0.1, 0.032, 0.012); l.position.z = -0.03; g.add(l); const l2 = l.clone(); l2.position.z = 0.02; g.add(l2); parent.add(g); return g; };
+
+  function disposeGroup(g) { g.traverse((o) => { if (o.material && o.material !== fileMat) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); }); } }); }
+
+  function floorTexture() {
+    const c = document.createElement("canvas"); c.width = c.height = 128; const x = c.getContext("2d");
+    x.fillStyle = "#18222f"; x.fillRect(0, 0, 128, 128); x.fillStyle = "#1c2738"; x.fillRect(0, 0, 64, 64); x.fillRect(64, 64, 64, 64);
+    x.strokeStyle = "rgba(0,0,0,0.25)"; x.lineWidth = 2; x.strokeRect(0, 0, 128, 128); x.beginPath(); x.moveTo(64, 0); x.lineTo(64, 128); x.moveTo(0, 64); x.lineTo(128, 64); x.stroke();
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  }
+
+  function buildRoom(st) {
+    scene.remove(room); disposeGroup(room); room = new THREE.Group(); scene.add(room);
+    H = st.H; W3 = 10; D3 = H * S; const c0 = st.corr0;
+    const ft = floorTexture(); ft.repeat.set(W3 / 0.72, D3 / 0.72);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W3, D3), mat(0xffffff, { map: ft, roughness: 0.9 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; room.add(floor);
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), mat(0x080c14, { roughness: 1 })); under.rotation.x = -Math.PI / 2; under.position.y = -0.01; room.add(under);
+    // corridors (orange glow strips)
+    const glow = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.08, depthWrite: false });
+    const strip = (w, d, x, z) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), glow); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.004, z); room.add(m); };
+    const pairs = Math.max(1, Math.round((H - 200) / 310));
+    for (let p = 0; p < 4; p++) { const cy = 200 + p * 310 + 150; if (cy < H - 20) strip(W3, 0.3, 0, Z(cy)); }
+    strip(W3, 0.44, 0, Z(c0)); strip(0.3, (H - 185) * S, X(650), Z(175 + (H - 185) / 2));
+    // walls
+    const wallM = mat(0x2a3a52, { roughness: 0.6 }), trimM = mat(0xfb923c, { emissive: 0xfb923c, emissiveIntensity: 0.6 });
+    const backH = 1.6, lowH = 0.28, t = 0.08;
+    box(W3, backH, t, wallM, 0, backH / 2, -D3 / 2);
+    box(W3, 0.03, t + 0.01, trimM, 0, backH, -D3 / 2);
+    const side = (x) => { const a0 = 0, a1 = c0 - 24, b0 = c0 + 24, b1 = H; box(t, lowH, (a1 - a0) * S, wallM, x, lowH / 2, Z((a0 + a1) / 2)); box(t, lowH, (b1 - b0) * S, wallM, x, lowH / 2, Z((b0 + b1) / 2)); };
+    side(-W3 / 2); side(W3 / 2);
+    box(W3, lowH, t, wallM, 0, lowH / 2, D3 / 2);
+    // manager glass office
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.16, roughness: 0.05, metalness: 0, depthWrite: false });
+    const gl = (w, d, x, z) => { const g = new THREE.Mesh(geo.box, glass); g.scale.set(w, 0.95, d); g.position.set(x, 0.475, z); room.add(g); box(w || 0.03, 0.03, d || 0.03, trimM, x, 0.95, z); };
+    gl(0.03, 1.71, X(560), Z(89)); gl(0.03, 1.71, X(740), Z(89)); gl(0.65, 0.03, X(592.5), Z(175)); gl(0.65, 0.03, X(707.5), Z(175));
+    const rug = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.6), new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.06, depthWrite: false })); rug.rotation.x = -Math.PI / 2; rug.position.set(X(650), 0.005, Z(90)); room.add(rug);
+    warm.position.set(X(650), 1.6, Z(110));
+    // whiteboard on back wall
+    const wc = document.createElement("canvas"); wc.width = 1024; wc.height = 288; wbCtx = wc.getContext("2d"); wbTex = new THREE.CanvasTexture(wc); wbTex.colorSpace = THREE.SRGBColorSpace; wbTex.anisotropy = 4; wbKey = "";
+    const wb = new THREE.Mesh(new THREE.PlaneGeometry(4.7, 1.32), new THREE.MeshBasicMaterial({ map: wbTex, fog: false, toneMapped: false })); wb.position.set(X(275), 0.85, -D3 / 2 + 0.075); room.add(wb);
+    box(4.8, 1.42, 0.04, mat(0x3b4d66), X(275), 0.85, -D3 / 2 + 0.03);
+    // Fahd review zone
+    const rz = new THREE.Group(); rz.position.set(X(56), 0, Z(c0)); room.add(rz);
+    box(0.8, 0.06, 0.84, mat(0x0b1220), 0, 0.03, 0, rz);
+    const edge = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.02, 0.86), new THREE.MeshBasicMaterial({ color: 0xfb7185, wireframe: true })); edge.position.y = 0.07; rz.add(edge);
+    box(0.5, 0.42, 0.34, mat(0x1e293b), 0, 0.27, -0.1, rz);
+    trayG = new THREE.Group(); trayG.position.set(0, 0.5, -0.1); rz.add(trayG);
+    for (let i = 0; i < 3; i++) { const f = fileMesh(trayG); f.position.y = i * 0.035; f.rotation.y = (i - 1) * 0.18; }
+    const rl = new THREE.PointLight(0xfb7185, 1.6, 1.8, 2); rl.position.set(0, 0.8, 0); rz.add(rl);
+    // decor: plants in corners
+    const pot = mat(0x3b2a1a), leaf = mat(0x2f9e6a, { roughness: 0.9 });
+    [[0.3, 0.3], [W3 - 0.3, D3 - 0.3], [0.3, D3 - 0.3], [W3 - 0.3, 0.3]].forEach(([px, pz]) => {
+      const g = new THREE.Group(); g.position.set(px - W3 / 2, 0, pz - D3 / 2); room.add(g);
+      box(0.22, 0.24, 0.22, pot, 0, 0.12, 0, g);
+      const l = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), leaf); l.position.y = 0.42; l.scale.set(1, 1.3, 1); l.castShadow = true; g.add(l);
+    });
+    // light + shadow frustum to cover room
+    sun.position.set(-3, 9, 5 + D3 * 0.2); sun.target.position.set(0, 0, 0);
+    const sc = sun.shadow.camera; sc.left = -W3 / 2 - 1; sc.right = W3 / 2 + 1; sc.top = D3 / 2 + 1.5; sc.bottom = -D3 / 2 - 1.5; sc.near = 1; sc.far = 25; sc.updateProjectionMatrix();
+    mgrDeskPos = null;
+  }
+
+  function person(a) {
+    const g = new THREE.Group(); const col = new THREE.Color(a.color);
+    const skin = mat(AG_SKINS[a.idx % 7]), hairM = mat(AG_HAIR[a.idx % 7]), shirt = mat(col, { roughness: 0.6 }), pants = mat(0x2d3440), shoe = mat(0x111111), eyeM = mat(0x111111);
+    const mats = [skin, hairM, shirt, pants, shoe, eyeM];
+    const sh = new THREE.Mesh(geo.shadow, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.006; g.add(sh); mats.push(sh.material);
+    const body = new THREE.Group(); g.add(body);
+    const legL = new THREE.Group(), legR = new THREE.Group(); legL.position.set(-0.065, 0.3, 0); legR.position.set(0.065, 0.3, 0);
+    [legL, legR].forEach((L) => { const m = new THREE.Mesh(geo.limb, pants); m.position.y = -0.14; m.castShadow = true; L.add(m); const s = new THREE.Mesh(geo.box, shoe); s.scale.set(0.09, 0.05, 0.14); s.position.set(0, -0.28, 0.02); L.add(s); body.add(L); });
+    const torso = new THREE.Mesh(geo.torso, shirt); torso.position.y = 0.5; torso.castShadow = true; body.add(torso);
+    const armL = new THREE.Group(), armR = new THREE.Group(); armL.position.set(-0.18, 0.62, 0); armR.position.set(0.18, 0.62, 0);
+    [armL, armR].forEach((Ar) => { const m = new THREE.Mesh(geo.limb, shirt); m.position.y = -0.13; m.castShadow = true; Ar.add(m); const h = new THREE.Mesh(geo.eye, skin); h.scale.setScalar(2.4); h.position.y = -0.27; Ar.add(h); body.add(Ar); });
+    const head = new THREE.Group(); head.position.y = 0.86; body.add(head);
+    const hm = new THREE.Mesh(geo.head, skin); hm.castShadow = true; head.add(hm);
+    const hr = new THREE.Mesh(geo.hair, hairM); hr.rotation.x = -0.25; hr.position.set(0, 0.01, -0.01); head.add(hr);
+    [-0.045, 0.045].forEach((ex) => { const e = new THREE.Mesh(geo.eye, eyeM); e.position.set(ex, 0.01, 0.12); head.add(e); });
+    if (a.mgr) { const tie = new THREE.Mesh(geo.box, mat(0xfb923c, { emissive: 0xfb923c, emissiveIntensity: 0.3 })); tie.scale.set(0.04, 0.18, 0.02); tie.position.set(0, 0.55, 0.14); body.add(tie); }
+    const carry = fileMesh(body); carry.position.set(0, 0.52, 0.22); carry.rotation.x = -0.5; carry.visible = false;
+    people.add(g);
+    // desk
+    const dk = new THREE.Group(); dk.position.set(X(a.desk[0]), 0, Z(a.desk[1])); room.add(dk);
+    const dw = a.deskW * S, dd = 0.48;
+    const wood = mat(0x7a4e2b, { roughness: 0.55 }), dark = mat(0x4e3119);
+    box(dw, 0.05, dd, wood, 0, 0.42, 0, dk);
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => box(0.05, 0.4, 0.05, dark, sx * (dw / 2 - 0.05), 0.2, sz * (dd / 2 - 0.05), dk));
+    const facing = Math.sign(a.y - a.desk[1]) || 1; // +1: person is "below" desk (toward +z)
+    const scrM = new THREE.MeshStandardMaterial({ color: 0x1f2937, emissive: 0x000000, roughness: 0.3 });
+    const mon = new THREE.Group(); mon.position.set(0, 0.45, -facing * 0.1); mon.rotation.y = facing > 0 ? 0 : Math.PI; dk.add(mon);
+    box(0.04, 0.12, 0.04, dark, 0, 0.06, 0, mon); const scr = box(0.42, 0.26, 0.025, scrM, 0, 0.25, 0, mon); box(0.44, 0.28, 0.015, mat(0x111111), 0, 0.25, -0.016, mon);
+    box(0.3, 0.015, 0.1, mat(0x1e293b), 0, 0.455, facing * 0.1, dk);
+    const deskFile = fileMesh(dk); deskFile.position.set(dw / 2 - 0.22, 0.46, 0.02); deskFile.visible = false;
+    // chair at home spot, behind person
+    const chair = new THREE.Group(); chair.position.set(X(a.x), 0, Z(a.y) + facing * 0.22); room.add(chair);
+    const cm = mat(0x111827, { roughness: 0.5 });
+    box(0.34, 0.05, 0.32, cm, 0, 0.28, 0, chair); box(0.34, 0.36, 0.05, cm, 0, 0.5, facing * 0.16, chair); box(0.04, 0.26, 0.04, mat(0x6b7280, { metalness: 0.6 }), 0, 0.13, 0, chair);
+    // overlay label
+    const lab = document.createElement("div"); lab.className = "ag3-lab";
+    const bub = document.createElement("div"); bub.className = "ag3-bub"; bub.style.borderColor = a.color; bub.style.display = "none";
+    const nm = document.createElement("div"); nm.className = "ag3-name";
+    if (a.avatar) { const av = document.createElement(agIsImg(a.avatar) ? "img" : "span"); av.className = "ag3-av"; av.style.borderColor = a.color; if (agIsImg(a.avatar)) av.src = a.avatar; else av.textContent = a.avatar; nm.appendChild(av); }
+    const nt = document.createElement("span"); nt.textContent = a.name; nm.appendChild(nt);
+    const stl = document.createElement("div"); stl.className = "ag3-st";
+    lab.append(bub, nm, stl); overlay.appendChild(lab);
+    return { g, body, legL, legR, armL, armR, head, carry, deskFile, scrM, mats, lab, bub, nm, stl, prev: null, yaw: facing > 0 ? Math.PI : 0, deskYaw: facing > 0 ? Math.PI : 0, walk: 0, op: 1, bubKey: "" };
+  }
+
+  function rebuild(st) {
+    for (const k in P) { P[k].lab.remove(); }
+    scene.remove(people); disposeGroup(people); people = new THREE.Group(); scene.add(people); P = {};
+    if (flyM) scene.remove(flyM); flyM = null;
+    buildRoom(st);
+    for (const k of st.order) P[k] = person(st.A[k]);
+    flyM = fileMesh(scene); flyM.visible = false;
+    lastA = st.A; fit(true);
+  }
+
+  const vis = (n) => !!n && n.getAttribute("opacity") !== "0";
+  function drawWB(st) {
+    const title = st.wbT ? st.wbT.textContent : "", step = st.wbS ? st.wbS.textContent : "", bw = st.wbBar ? +st.wbBar.getAttribute("width") || 0 : 0;
+    const key = title + "|" + step + "|" + bw; if (key === wbKey || !wbCtx) return; wbKey = key;
+    const x = wbCtx, w = 1024, h = 288;
+    x.fillStyle = "#0b1220"; x.fillRect(0, 0, w, h);
+    x.strokeStyle = "rgba(251,146,60,0.35)"; x.lineWidth = 6; x.strokeRect(3, 3, w - 6, h - 6);
+    x.direction = "rtl"; x.textAlign = "right"; x.textBaseline = "alphabetic";
+    const ff = getComputedStyle(document.body).fontFamily || "sans-serif";
+    x.fillStyle = "#64748b"; x.font = `600 30px ${ff}`; x.fillText("على اللوحة", w - 40, 60);
+    x.fillStyle = "#e2e8f0"; x.font = `800 48px ${ff}`; x.fillText(title || "—", w - 40, 135, w - 80);
+    x.fillStyle = "#94a3b8"; x.font = `500 34px ${ff}`; x.fillText(step, w - 40, 210, w - 420);
+    x.fillStyle = "#1e293b"; x.fillRect(40, 190, 320, 20); x.fillStyle = "#fb923c"; x.fillRect(40, 190, 320 * Math.max(0, Math.min(1, bw / 150)), 20);
+    wbTex.needsUpdate = true;
+  }
+
+  let W = 1, Hh = 1, az = 0, t0 = performance.now(), raf = 0, alive = true, visible = true, locked = true, baseAz = 0;
+  function fit(reset) {
+    const r = host.getBoundingClientRect(); W = Math.max(1, r.width); Hh = Math.max(1, r.height);
+    renderer.setSize(W, Hh, false); renderer.domElement.style.width = W + "px"; renderer.domElement.style.height = Hh + "px";
+    camera.aspect = W / Hh; camera.updateProjectionMatrix();
+    if (reset) {
+      const span = Math.max(W3 / camera.aspect, D3 * 1.15);
+      const dist = (span / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect < 1.4 ? 0.92 : 1.18);
+      const pol = camera.aspect < 1.4 ? 0.68 : 0.78;
+      controls.target.set(0, 0, D3 * 0.04);
+      camera.position.set(0, Math.cos(pol) * dist, Math.sin(pol) * dist + D3 * 0.04);
+      camera.lookAt(controls.target); controls.update(); baseAz = 0;
+    }
+  }
+  const ro = new ResizeObserver(() => fit(false)); ro.observe(host);
+  const io = new IntersectionObserver((es) => { visible = es[0] ? es[0].isIntersecting : true; }); io.observe(host);
+  const v3 = new THREE.Vector3();
+
+  function frame(now) {
+    if (!alive) return; raf = requestAnimationFrame(frame);
+    if (!visible || document.hidden) return;
+    const dt = Math.min(0.05, (now - t0) / 1000); t0 = now; const time = now / 1000;
+    const st = cam.state();
+    if (!st || !st.A) return;
+    if (st.A !== lastA) rebuild(st);
+    drawWB(st);
+    for (const k of st.order) {
+      const a = st.A[k], p = P[k]; if (!p || !a.pos) continue;
+      const x = X(a.pos[0]), z = Z(a.pos[1]);
+      let moving = false;
+      if (p.prev) { const dx = x - p.prev[0], dz = z - p.prev[1], d = Math.hypot(dx, dz); if (d > 0.0005) { moving = true; p.tYaw = Math.atan2(dx, dz); p.walk += d * 18; } }
+      if (!moving && Math.abs(a.pos[0] - a.x) < 2 && Math.abs(a.pos[1] - a.y) < 2) p.tYaw = p.deskYaw;
+      p.prev = [x, z];
+      let dy = (p.tYaw ?? p.yaw) - p.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); p.yaw += dy * Math.min(1, dt * 10);
+      p.g.position.set(x, 0, z); p.g.rotation.y = p.yaw;
+      const busy = a.sp && a.sp.getAttribute("class") === "ag-cam-busy";
+      const sw = moving ? Math.sin(p.walk) * 0.6 : 0;
+      p.legL.rotation.x = sw; p.legR.rotation.x = -sw;
+      const carrying = vis(a.carry); p.carry.visible = carrying;
+      if (carrying) { p.armL.rotation.x = p.armR.rotation.x = -1.1; }
+      else if (busy) { const ty = Math.sin(time * 18) * 0.12; p.armL.rotation.x = -0.9 + ty; p.armR.rotation.x = -0.9 - ty; }
+      else { p.armL.rotation.x = -sw; p.armR.rotation.x = sw; }
+      p.body.position.y = moving ? Math.abs(Math.sin(p.walk)) * 0.03 : busy ? Math.abs(Math.sin(time * 9)) * 0.02 : Math.sin(time * 1.6 + a.idx) * 0.004;
+      p.head.rotation.y = busy ? Math.sin(time * 2) * 0.15 : 0;
+      p.deskFile.visible = vis(a.df);
+      const scrOn = a.scr && a.scr.getAttribute("fill") === "#4fd1c5";
+      p.scrM.emissive.setHex(scrOn ? 0x4fd1c5 : 0x0f172a); p.scrM.emissiveIntensity = scrOn ? 0.9 + Math.sin(time * 8) * 0.25 : 0.4;
+      const op = +(a.g.getAttribute("opacity") || 1); if (op !== p.op) { p.op = op; p.mats.forEach((m) => { m.transparent = op < 1 || m.transparent; m.opacity = m === p.mats[6] ? 0.28 * op : op; m.needsUpdate = true; }); p.lab.style.opacity = op < 1 ? 0.55 : 1; }
+      // overlay label
+      v3.set(x, 1.18, z).project(camera);
+      const on = v3.z < 1 && v3.z > -1;
+      p.lab.style.display = on ? "" : "none";
+      if (on) p.lab.style.transform = `translate(${((v3.x + 1) / 2) * W}px, ${((1 - v3.y) / 2) * Hh}px) translate(-50%, -100%)`;
+      const bubOn = vis(a.bub), typing = vis(a.ty), txt = a.bt ? a.bt.textContent : "";
+      const bk = bubOn ? (typing ? "…" : txt) : "";
+      if (bk !== p.bubKey) { p.bubKey = bk; if (!bk) p.bub.style.display = "none"; else { p.bub.style.display = ""; p.bub.innerHTML = ""; if (typing) { const d = document.createElement("span"); d.className = "ag3-dots"; for (let i = 0; i < 3; i++) { const s = document.createElement("i"); s.style.background = a.color; d.appendChild(s); } p.bub.appendChild(d); } else p.bub.textContent = txt; } }
+      const sTxt = a.stT ? a.stT.textContent : ""; if (p.stl.textContent !== sTxt) p.stl.textContent = sTxt;
+      const sCol = a.stT ? a.stT.getAttribute("fill") : ""; if (p.stl.style.color !== sCol) p.stl.style.color = sCol;
+    }
+    // flying file
+    if (flyM) {
+      const on = vis(st.fly); flyM.visible = on;
+      if (on) { const m = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)\)/.exec(st.fly.getAttribute("transform") || ""); if (m) { flyM.position.set(X(+m[1]), 0.95 + Math.sin(time * 6) * 0.05, Z(+m[2])); flyM.rotation.y += dt * 5; } else flyM.visible = false; }
+    }
+    if (trayG) { const on = vis(st.tray); trayG.visible = on; trayG.position.y = 0.5 + (on ? Math.sin(time * 3) * 0.02 : 0); trayBadge(on ? (st.trayN ? st.trayN.textContent : "") : "", on); }
+    if (locked) { az = baseAz + Math.sin(time * 0.18) * 0.22; const off = camera.position.clone().sub(controls.target); const r = Math.hypot(off.x, off.z); camera.position.x = controls.target.x + Math.sin(az) * r; camera.position.z = controls.target.z + Math.cos(az) * r; camera.lookAt(controls.target); }
+    else controls.update();
+    renderer.render(scene, camera);
+  }
+  // Fahd review label + badge
+  const fz = document.createElement("div"); fz.className = "ag3-fahd"; fz.innerHTML = '<b>مراجعة فهد</b><span class="ag3-badge"></span>'; overlay.appendChild(fz);
+  const badge = fz.querySelector(".ag3-badge");
+  function trayBadge(txt, on) {
+    badge.textContent = txt; badge.style.display = on && txt ? "" : "none";
+    if (!lastA) return; v3.set(X(56), 0.85, Z(cam.state().corr0)).project(camera);
+    fz.style.transform = `translate(${((v3.x + 1) / 2) * W}px, ${((1 - v3.y) / 2) * Hh}px) translate(-50%, -100%)`;
+  }
+  raf = requestAnimationFrame(frame);
+  return {
+    setLocked(v) { locked = v; controls.enabled = !v; if (v) { const off = camera.position.clone().sub(controls.target); baseAz = Math.atan2(off.x, off.z); } },
+    resetView() { fit(true); },
+    destroy() { alive = false; cancelAnimationFrame(raf); ro.disconnect(); io.disconnect(); controls.dispose(); disposeGroup(room); disposeGroup(people); renderer.dispose(); renderer.domElement.remove(); overlay.textContent = ""; },
+  };
+}
+
 function AgencyOffice({ agents, jobs, task, events }) {
-  const svgRef = useRef(null), camRef = useRef(null);
+  const svgRef = useRef(null), camRef = useRef(null), hostRef = useRef(null), ovRef = useRef(null), v3Ref = useRef(null);
   const [speed, setSpeed] = useState(1);
   const [lastEv, setLastEv] = useState(null);
+  const [view, setView] = useState(() => { try { return localStorage.getItem("agOfficeView") || "3d"; } catch (e) { return "3d"; } });
+  const [st3, setSt3] = useState("idle"); // idle | loading | ready | fail
+  const [locked, setLocked] = useState(true);
   useEffect(() => {
     const cam = createAgCamera(svgRef.current, (ev) => setLastEv(ev));
     camRef.current = cam;
@@ -943,16 +1215,42 @@ function AgencyOffice({ agents, jobs, task, events }) {
   }, []);
   useEffect(() => { if (camRef.current) camRef.current.update({ agents, jobs, task, events }); }, [agents, jobs, task, events]);
   useEffect(() => { if (camRef.current) camRef.current.setSpeed(speed); }, [speed]);
+  useEffect(() => { try { localStorage.setItem("agOfficeView", view); } catch (e) {} }, [view]);
+  useEffect(() => {
+    if (view !== "3d") return;
+    let dead = false; setSt3("loading");
+    agLoadThree().then((lib) => {
+      if (dead || !hostRef.current || !camRef.current) return;
+      try { v3Ref.current = createAg3D(lib, hostRef.current, ovRef.current, camRef.current); setLocked(true); setSt3("ready"); }
+      catch (e) { console.error(e); setSt3("fail"); }
+    }).catch((e) => { console.error(e); if (!dead) setSt3("fail"); });
+    return () => { dead = true; if (v3Ref.current) { v3Ref.current.destroy(); v3Ref.current = null; } };
+  }, [view]);
+  useEffect(() => { if (v3Ref.current) v3Ref.current.setLocked(locked); }, [locked, st3]);
+  const show3d = view === "3d" && st3 !== "fail";
   const latest = lastEv || (events && events[0]) || null;
+  const btn = (on) => ({ clipPath: clip, borderColor: on ? "#fb923c" : "rgba(148,163,184,0.3)", color: on ? "#fdba74" : "#94a3b8" });
   return (
     <div className="border p-2" style={{ clipPath: clipBig, borderColor: "rgba(255,107,74,0.35)", background: "#101826" }}>
-      <svg ref={svgRef} dir="ltr" style={{ direction: "ltr", display: "block", width: "100%", height: "auto", fontFamily: "inherit" }} viewBox="0 0 1000 500" role="img" aria-label="كاميرا المكتب: حركة الموظفين لايف" />
+      <style>{`.ag3-wrap{position:relative;width:100%;height:clamp(300px,62vw,560px);overflow:hidden;background:#0b111c;touch-action:pan-y}@media (max-width:640px){.ag3-wrap{height:96vw}}.ag3-ov{position:absolute;inset:0;pointer-events:none;overflow:hidden}.ag3-lab,.ag3-fahd{position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;gap:2px;white-space:nowrap;will-change:transform}.ag3-name{display:flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#e2e8f0;background:rgba(11,18,32,.72);padding:1px 6px;border-radius:6px;text-shadow:0 1px 2px #000}.ag3-av{width:16px;height:16px;border-radius:50%;border:1.5px solid;object-fit:cover;font-size:10px;line-height:13px;text-align:center;background:#0b1220}.ag3-st{font-size:10px;text-shadow:0 1px 2px #000}.ag3-bub{font-size:11px;font-weight:700;color:#f1f5f9;background:#0b1220;border:1.5px solid;border-radius:8px;padding:2px 8px;margin-bottom:2px;max-width:170px;overflow:hidden;text-overflow:ellipsis}.ag3-dots{display:inline-flex;gap:3px;padding:3px 0}.ag3-dots i{width:5px;height:5px;border-radius:50%;animation:agdot 1s infinite}.ag3-dots i:nth-child(2){animation-delay:.15s}.ag3-dots i:nth-child(3){animation-delay:.3s}.ag3-fahd b{font-size:11px;color:#fecdd3;background:rgba(11,18,32,.75);padding:1px 6px;border-radius:6px;border:1px solid #fb7185}.ag3-badge{position:absolute;top:-10px;right:-12px;min-width:18px;height:18px;border-radius:9px;background:#fb7185;color:#fff;font-size:11px;font-weight:700;text-align:center;line-height:18px;padding:0 4px}.ag3-cam{position:absolute;top:8px;left:10px;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:700;color:#94a3b8;pointer-events:none}.ag3-hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:12px}`}</style>
+      {show3d && (
+        <div ref={hostRef} className="ag3-wrap" dir="ltr">
+          <div ref={ovRef} className="ag3-ov" />
+          <div className="ag3-cam"><span className="w-2 h-2 rounded-full bg-rose-500 ag-rec-dot" /> CAM 3D</div>
+          {st3 === "loading" && <div className="ag3-hint">بيحمّل المكتب 3D…</div>}
+        </div>
+      )}
+      <svg ref={svgRef} dir="ltr" style={{ direction: "ltr", display: show3d ? "none" : "block", width: "100%", height: "auto", fontFamily: "inherit" }} viewBox="0 0 1000 500" role="img" aria-label="كاميرا المكتب: حركة الموظفين لايف" />
+      {view === "3d" && st3 === "fail" && <div className="text-[11px] text-amber-300 px-1 pt-1">الـ 3D مش شغّال على الجهاز ده، رجعنا للعرض العادي.</div>}
       <div className="flex flex-wrap items-center gap-2 px-1 pt-2">
         <span className="flex items-center gap-1.5 text-[11px] text-rose-300"><span className="w-2 h-2 rounded-full bg-rose-500 ag-rec-dot" /> لايف</span>
         {latest && <span className="text-[11px] text-slate-400 truncate flex-1 min-w-0">{latest.message} · {agTimeAgo(latest.created_at)}</span>}
-        <div className="flex gap-1 ms-auto">
+        <div className="flex flex-wrap gap-1 ms-auto">
+          <button onClick={() => setView(view === "3d" ? "2d" : "3d")} className="text-[11px] px-2.5 py-1.5 border" style={btn(view === "3d")}>{view === "3d" ? "عرض 2D" : "عرض 3D"}</button>
+          {show3d && st3 === "ready" && <button onClick={() => setLocked((x) => !x)} className="text-[11px] px-2.5 py-1.5 border" style={btn(!locked)}>{locked ? "حرّك الكاميرا" : "ثبّت الكاميرا"}</button>}
+          {show3d && st3 === "ready" && <button onClick={() => { v3Ref.current && v3Ref.current.resetView(); setLocked(true); }} className="text-[11px] px-2.5 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>الزاوية الأصلية</button>}
           <button onClick={() => camRef.current && camRef.current.replay()} className="text-[11px] px-2.5 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>إعادة المهمة</button>
-          {[1, 2, 4].map((v) => <button key={v} onClick={() => setSpeed(v)} className="text-[11px] px-2 py-1.5 border" style={{ clipPath: clip, borderColor: v === speed ? "#fb923c" : "rgba(148,163,184,0.3)", color: v === speed ? "#fdba74" : "#94a3b8" }}>{v}×</button>)}
+          {[1, 2, 4].map((v) => <button key={v} onClick={() => setSpeed(v)} className="text-[11px] px-2 py-1.5 border" style={btn(v === speed)}>{v}×</button>)}
         </div>
       </div>
     </div>
