@@ -3630,6 +3630,7 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   const [showMoney, setShowMoney] = useState({});
   const [cq, setCq] = useState("");
   const [ctrack, setCtrack] = useState(""); // optional specialization filter
+  const [ctype, setCtype] = useState(""); // optional type filter: "group" | "private"
 
   const addCourse = () => {
     const priceNum = Number(newPrice);
@@ -3810,12 +3811,16 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
             <div className="relative">
               <Search size={14} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none" />
               <input value={cq} onChange={(e) => setCq(e.target.value)} placeholder="دوّر في كورسات هتبدأ وشغالة (الاسم أو التخصص)..." className="w-full bg-transparent border border-cyan-500/25 focus:border-cyan-400/60 outline-none pr-9 pl-8 py-2 text-sm text-slate-100 placeholder:text-slate-500" style={{ clipPath: clip }} />
-              {(cq || ctrack) && <button onClick={() => { setCq(""); setCtrack(""); }} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"><X size={15} /></button>}
+              {(cq || ctrack || ctype) && <button onClick={() => { setCq(""); setCtrack(""); setCtype(""); }} className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200"><X size={15} /></button>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[10px] text-slate-500">التخصص (اختياري):</span>
               {COURSE_TRACKS.map((t) => (
                 <button key={t.key} onClick={() => setCtrack(ctrack === t.key ? "" : t.key)} className="text-[11px] px-2.5 py-1 border" style={{ clipPath: clip, borderColor: ctrack === t.key ? t.color : "rgba(148,163,184,0.25)", color: ctrack === t.key ? t.color : "#94a3b8", background: ctrack === t.key ? t.color + "18" : "transparent" }}>{t.label}</button>
+              ))}
+              <span className="text-[10px] text-slate-500 mr-2">النوع (اختياري):</span>
+              {[["group", "جروب", "#60a5fa", Users], ["private", "برايفيت", "#a78bfa", User]].map(([k, l, c, Ic]) => (
+                <button key={k} onClick={() => setCtype(ctype === k ? "" : k)} className="text-[11px] px-2.5 py-1 border flex items-center gap-1" style={{ clipPath: clip, borderColor: ctype === k ? c : "rgba(148,163,184,0.25)", color: ctype === k ? c : "#94a3b8", background: ctype === k ? c + "18" : "transparent" }}><Ic size={11} /> {l}</button>
               ))}
             </div>
             <div className="grid grid-cols-5 gap-1.5">
@@ -3834,12 +3839,13 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
                 </button>
               ))}
             </div>
-            {cq.trim() || ctrack ? (() => {
+            {cq.trim() || ctrack || ctype ? (() => {
               const q = cq.trim().toLowerCase();
               const hits = [...upcomingCourses.map((c) => ({ c, tag: "هتبدأ", color: "#a78bfa" })), ...activeCourses.map((c) => ({ c, tag: "شغالة", color: "#22d3ee" }))].filter(({ c }) => {
                 const byText = !q || (c.name || "").toLowerCase().includes(q) || (c.lectures || []).some((l) => (l.title || "").toLowerCase().includes(q)) || (q.length >= 2 && COURSE_TRACKS.some((t) => courseInTrack(c, t.key) && [t.label.toLowerCase(), ...(TRACK_WORDS[t.key] || [])].some((w) => w.includes(q))));
                 const byTrack = !ctrack || courseInTrack(c, ctrack);
-                return byText && byTrack;
+                const byType = !ctype || (ctype === "private" ? c.type === "private" : c.type !== "private");
+                return byText && byTrack && byType;
               });
               return (
                 <div className="flex flex-col gap-3">
@@ -7419,7 +7425,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-12-09 أ
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-12-09 ب
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
