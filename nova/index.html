@@ -3608,7 +3608,7 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
     if (!focus) return;
     const fc = courses.find((c) => c.id === focus.id);
     setCq("");
-    if (fc) { const st = courseGroup(fc); setOpenSec({ upcoming: false, active: false, pending: false, done: false, [st]: true }); }
+    if (fc) { const st = courseGroup(fc); setOpenSec({ upcoming: false, active: false, near: false, pending: false, done: false, [st]: true }); }
     const t = setTimeout(() => { const el = document.querySelector(`[data-course-id="${focus.id}"]`); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 250);
     return () => clearTimeout(t);
   }, [focus && focus.n]);
@@ -3623,8 +3623,11 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   const [planOpen, setPlanOpen] = useState(false);
   const [planResult, setPlanResult] = useState([]);
   const [planCfg, setPlanCfg] = useState(null);
-  const [openSec, setOpenSec] = useState({ upcoming: false, active: false, pending: false, done: false });
-  const toggleSec = (k) => setOpenSec((o) => (o[k] ? { upcoming: false, active: false, pending: false, done: false } : { upcoming: false, active: false, pending: false, done: false, [k]: true }));
+  const NO_SEC = { upcoming: false, active: false, near: false, pending: false, done: false };
+  const [openSec, setOpenSec] = useState(NO_SEC);
+  const toggleSec = (k) => setOpenSec((o) => (o[k] ? NO_SEC : { ...NO_SEC, [k]: true }));
+  // money totals are blurred by default; the lens reveals one section's total. Lives in this component, so leaving the tab re-blurs it.
+  const [showMoney, setShowMoney] = useState({});
   const [cq, setCq] = useState("");
   const [ctrack, setCtrack] = useState(""); // optional specialization filter
 
@@ -3675,6 +3678,8 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
   const activeCourses = courses.filter((c) => courseGroup(c) === "active");
   const pendingCourses = courses.filter((c) => courseGroup(c) === "pending");
   const doneCourses = courses.filter((c) => courseGroup(c) === "done");
+  // "قربت تخلص": running course with 75%+ of its lectures done (same rule as the home page). It is a subset of "active", shown in both.
+  const nearCourses = activeCourses.filter((c) => (c.lectures || []).length > 0 && c.lectures.filter((l) => l.done).length / c.lectures.length >= 0.75);
   const sumPrice = (list) => list.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
   const pendingTotal = pendingCourses.reduce((sum, c) => sum + (Number(c.price) || 0), 0);
 
@@ -3796,6 +3801,7 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
         const secs = [
           { key: "upcoming", list: upcomingCourses, label: "هتبدأ", color: "#a78bfa", Icon: Calendar },
           { key: "active", list: activeCourses, label: "شغالة", color: "#22d3ee", Icon: BookOpen },
+          { key: "near", list: nearCourses, label: "قربت تخلص", color: "#fb923c", Icon: Flame },
           { key: "pending", list: pendingCourses, label: "تحت التحصيل", color: "#fbbf24", Icon: Clock3 },
           { key: "done", list: doneCourses, label: "خلصت", color: "#34d399", Icon: CheckCircle2 },
         ];
@@ -3812,18 +3818,18 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
                 <button key={t.key} onClick={() => setCtrack(ctrack === t.key ? "" : t.key)} className="text-[11px] px-2.5 py-1 border" style={{ clipPath: clip, borderColor: ctrack === t.key ? t.color : "rgba(148,163,184,0.25)", color: ctrack === t.key ? t.color : "#94a3b8", background: ctrack === t.key ? t.color + "18" : "transparent" }}>{t.label}</button>
               ))}
             </div>
-            <div className="grid grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-5 gap-1.5">
               {secs.map(({ key, list, label, color, Icon }) => (
                 <button
                   key={key}
                   onClick={() => toggleSec(key)}
-                  className="relative flex flex-col items-center gap-1.5 py-3 px-1 border rounded-2xl"
+                  className="relative flex flex-col items-center gap-1.5 py-3 px-0.5 border rounded-2xl"
                   style={{ borderColor: openSec[key] ? color : "rgba(148,163,184,0.18)", background: openSec[key] ? color + "1c" : "rgba(15,23,42,0.5)", opacity: list.length === 0 ? 0.6 : 1 }}
                 >
-                  <span className="w-11 h-11 rounded-xl flex items-center justify-center" style={{ background: color + "22", color, boxShadow: `inset 0 0 0 1px ${color}44` }}>
-                    <Icon size={22} />
+                  <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ background: color + "22", color, boxShadow: `inset 0 0 0 1px ${color}44` }}>
+                    <Icon size={19} />
                   </span>
-                  <span className="text-[11px] leading-tight text-slate-300 text-center line-clamp-2" style={{ minHeight: 28 }}>{label}</span>
+                  <span className="text-[10px] leading-tight text-slate-300 text-center line-clamp-2" style={{ minHeight: 26 }}>{label}</span>
                   {list.length > 0 && <span className="absolute -top-1.5 -left-1.5 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono flex items-center justify-center text-slate-950 font-bold" style={{ background: color }}>{list.length}</span>}
                 </button>
               ))}
@@ -3852,7 +3858,23 @@ function CoursesTab({ courses, appointments, updateCourses, addAppointment, dele
             })() : secs.map(({ key, list, label, color }) =>
               openSec[key] ? (
                 <div key={key} className="flex flex-col gap-3">
-                  <div className="text-xs px-1" style={{ color }}>{label} ({list.length}){sumPrice(list) > 0 ? " · " + sumPrice(list).toLocaleString("ar-EG") : ""}</div>
+                  <div className="text-xs px-1 flex items-center gap-1.5" style={{ color }}>
+                    <span>{label} ({list.length})</span>
+                    {sumPrice(list) > 0 && (
+                      <>
+                        <span>·</span>
+                        <span className="font-mono transition-[filter]" style={{ filter: showMoney[key] ? "none" : "blur(6px)", userSelect: showMoney[key] ? "auto" : "none" }}>{sumPrice(list).toLocaleString("ar-EG")}</span>
+                        <button
+                          onClick={() => setShowMoney((m) => ({ ...m, [key]: !m[key] }))}
+                          aria-label={showMoney[key] ? "إخفاء المبلغ" : "إظهار المبلغ"}
+                          className="w-7 h-7 flex items-center justify-center border rounded-full"
+                          style={{ borderColor: showMoney[key] ? color : "rgba(148,163,184,0.3)", color: showMoney[key] ? color : "#94a3b8" }}
+                        >
+                          <Search size={13} />
+                        </button>
+                      </>
+                    )}
+                  </div>
                   {list.length === 0 ? <div className="text-xs text-slate-500 text-center py-2">مفيش كورسات هنا.</div> : list.map((course) => renderCourse(course))}
                 </div>
               ) : null
@@ -7397,7 +7419,7 @@ function App() {
       )}
 
       <div className="text-center text-[11px] text-slate-600 mt-6 tracking-wide">
-        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-11-30 هـ
+        NOVA — نظام فهد الشخصي. كل حاجة بتتحفظ تلقائي وبتتزامن مع الكاليندر والحسابات. · نسخة 2026-12-09 أ
       </div>
       <UndoBar item={undoItem} onUndo={doUndo} onClose={() => { clearTimeout(undoTimer.current); setUndoItem(null); }} />
       <QuickAdd appointments={appointments} addAppointment={addAppointment} deleteAppointment={deleteAppointment} accounts={accounts} addAccountEntry={addAccountEntry} projects={projects} novaTasks={novaTasks} updateProjects={updateProjects} updateNovaTasks={updateNovaTasks} />
