@@ -1651,7 +1651,7 @@ function AgencyTab({ projects = [], updateProjects }) {
     await afterApprove([j.id]); loadTask(task.id);
   };
   const approveAll = async () => {
-    const ids = jobs.filter((j) => j.status === "review").map((j) => j.id);
+    const ids = jobs.filter((j) => j.status === "review" && !(j.agent_slug === "manager" && j.title === AG_Q_TITLE)).map((j) => j.id);
     if (!ids.length) return;
     await supabase.from("agency_jobs").update({ status: "approved" }).in("id", ids);
     await afterApprove(ids); loadTask(task.id);
@@ -1667,7 +1667,7 @@ function AgencyTab({ projects = [], updateProjects }) {
   const remove = async () => { if (!delAsk) { setDelAsk(true); setTimeout(() => setDelAsk(false), 7000); return; } setDelAsk(false); const tid = task.id; await supabase.from("agency_tasks").delete().eq("id", tid); if (updateProjects && projects.some((pr) => (pr.tasks || []).some((x) => x.agencyTaskId === tid))) updateProjects(projects.map((pr) => ({ ...pr, tasks: (pr.tasks || []).map((x) => { if (x.agencyTaskId !== tid) return x; const { agencyTaskId, doneByAgency, ...rest } = x; return rest; }) }))); setSel(null); loadAll(); };
 
   const lastPing = useMemo(() => { const e = events.find((x) => x.agent_slug === "manager"); return e ? e.created_at : null; }, [events]);
-  const inReview = jobs.filter((j) => j.status === "review").length;
+  const inReview = jobs.filter((j) => j.status === "review" && !(j.agent_slug === "manager" && j.title === AG_Q_TITLE)).length;
   const tst = task ? (AG_TASK_ST[task.status] || AG_TASK_ST.new) : null;
   const inputCls = "w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500";
 
@@ -1862,7 +1862,7 @@ function AgencyTab({ projects = [], updateProjects }) {
                 )}
                 <button onClick={() => { const v = !jobsOpen; setJobsOpen(v); setJobsOpenV((x) => x + 1); try { localStorage.setItem("nova:agencyJobsOpen", v ? "1" : "0"); } catch (e) { /* ignore */ } }} className="flex items-center gap-1 text-[11px] px-3 py-1.5 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}>{jobsOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{jobsOpen ? "اقفل الكل" : "افتح الكل"}</button>
               </div>
-              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={jobsOpen && j.status !== "approved"} selectMode={jobSelMode} selected={jobSel.includes(j.id)} onToggleSelect={() => setJobSel((x) => (x.includes(j.id) ? x.filter((y) => y !== j.id) : [...x, j.id]))} onDelete={() => deleteJobs([j.id])} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
+              {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={(jobsOpen && j.status !== "approved") || (j.agent_slug === "manager" && j.title === AG_Q_TITLE && j.status === "review")} selectMode={jobSelMode} selected={jobSel.includes(j.id)} onToggleSelect={() => setJobSel((x) => (x.includes(j.id) ? x.filter((y) => y !== j.id) : [...x, j.id]))} onDelete={() => deleteJobs([j.id])} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
             </div>
           )}
 
