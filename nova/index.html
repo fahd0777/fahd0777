@@ -1824,6 +1824,9 @@ function AgencyTab({ projects = [], updateProjects }) {
             </div>
             <AgencyOffice agents={agents} jobs={jobs} task={task} events={events} />
             {task.status === "new" && <div className="text-xs text-slate-400 mt-3">المهمة في الطابور. المدير هيستلمها في جولته الجاية (كل ساعة){lastPing ? `، آخر حركة ${agTimeAgo(lastPing)}` : ""}.</div>}
+            {jobs.some((j) => j.agent_slug === "manager" && j.title === AG_Q_TITLE && j.status === "review") && (
+              <div className="text-sm text-rose-300 mt-3">المدير عنده أسئلة قبل ما يبدأ. جاوب عليها تحت في «شغل الفريق» ودوس «ابعت الإجابات للمدير»، أو «كمّل بافتراضاتك».</div>
+            )}
             {inReview > 0 && (
               <div className="flex flex-wrap items-center gap-2 mt-3">
                 <span className="text-sm text-rose-300">{inReview} شغل مستني مراجعتك</span>
