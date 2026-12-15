@@ -1592,7 +1592,7 @@ function AgencyTab({ projects = [], updateProjects }) {
     try { localStorage.removeItem("nova:agencyPrefill"); localStorage.removeItem("nova:agencyTask"); } catch (e) { /* ignore */ }
     setSel(null);
     applyTask(pr, (pr.tasks || []).find((x) => x.id === pf.taskId));
-    setTimeout(() => { try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { /* ignore */ } }, 50);
+    setTimeout(() => { try { const el = document.querySelector('input[placeholder^="عنوان المهمة"]'); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) { /* ignore */ } }, 150);
   }, [projects]);
 
   const task = tasks.find((t) => t.id === sel) || null;
