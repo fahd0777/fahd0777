@@ -71,7 +71,7 @@ import {
   Zap, Clock3, CheckCircle2, Circle, Trash2, Plus, AlertTriangle, Radio,
   Loader2, Folder, Calendar, BookOpen, ChevronDown, ChevronRight, ChevronLeft, ChevronUp,
   X, Check, Sparkles, Bell, Wallet, Sun, Flame, Users, User, LayoutDashboard, Search, Repeat, ListChecks, Target, Dumbbell, RefreshCw, Download, Upload, ArrowLeftRight, Briefcase, Pencil,
-  Mail, Lock, LogOut, Settings,
+  Mail, Lock, LogOut, Settings, Pause, Play,
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from "recharts";
 
@@ -1274,7 +1274,9 @@ function AgencyJob({ job, agent, onApprove, onRevise, onDelete, selectMode, sele
   const [open, setOpen] = useState(defaultOpen);
   const [fb, setFb] = useState("");
   const [asking, setAsking] = useState(false);
-  const st = AG_JOB_ST[job.status] || AG_JOB_ST.queued;
+  // The manager's pre-start questions arrive as a job titled AG_Q_TITLE; Fahd answers them instead of approving.
+  const isQ = job.agent_slug === "manager" && job.title === AG_Q_TITLE;
+  const st = isQ && job.status === "review" ? { label: "مستني إجاباتك", color: "#fb7185" } : (AG_JOB_ST[job.status] || AG_JOB_ST.queued);
   return (
     <div className="border" style={{ borderColor: st.color + "55", clipPath: clip, background: "rgba(15,23,42,0.5)" }}>
       <button onClick={() => (selectMode ? onToggleSelect() : setOpen((o) => !o))} className="w-full flex items-center gap-2 px-3 py-2.5 text-right" style={selectMode && selected ? { background: "rgba(225,29,72,0.12)" } : undefined}>
@@ -1295,10 +1297,17 @@ function AgencyJob({ job, agent, onApprove, onRevise, onDelete, selectMode, sele
           {job.output ? <div className="mt-3"><AgMarkdown text={job.output} /></div> : <div className="mt-3 text-xs text-slate-500">لسه مسلّمش.</div>}
           <div className="flex flex-wrap gap-2 mt-3">
             {job.output && <button onClick={() => { try { navigator.clipboard.writeText(job.output); } catch (e) { /* ignore */ } }} className="text-xs px-3 py-2 border border-slate-600 text-slate-300" style={{ clipPath: clip }}>نسخ</button>}
-            {job.output && job.status === "review" && <button onClick={onApprove} className="text-xs px-3 py-2 border text-emerald-300" style={{ clipPath: clip, borderColor: "rgba(52,211,153,0.5)" }}>موافق</button>}
-            {job.output && (job.status === "review" || job.status === "approved") && <button onClick={() => setAsking((x) => !x)} className="text-xs px-3 py-2 border text-amber-300" style={{ clipPath: clip, borderColor: "rgba(251,191,36,0.5)" }}>اطلب تعديل</button>}
+            {isQ && job.status === "review" && <button onClick={() => onRevise("مفيش إجابات إضافية، كمّل بافتراضاتك واكتبها في الخطة.")} className="text-xs px-3 py-2 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.5)" }}>كمّل بافتراضاتك</button>}
+            {!isQ && job.output && job.status === "review" && <button onClick={onApprove} className="text-xs px-3 py-2 border text-emerald-300" style={{ clipPath: clip, borderColor: "rgba(52,211,153,0.5)" }}>موافق</button>}
+            {!isQ && job.output && (job.status === "review" || job.status === "approved") && <button onClick={() => setAsking((x) => !x)} className="text-xs px-3 py-2 border text-amber-300" style={{ clipPath: clip, borderColor: "rgba(251,191,36,0.5)" }}>اطلب تعديل</button>}
             {onDelete && <span className="ms-auto"><AgDelBtn onConfirm={onDelete} label="امسح الشغل ده" /></span>}
           </div>
+          {isQ && job.status === "review" && (
+            <div className="mt-2 flex flex-col gap-2">
+              <textarea value={fb} onChange={(e) => setFb(e.target.value)} rows={4} placeholder="جاوب على أسئلة المدير هنا (اللي مش عارفه سيبه)" className="w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100" />
+              <button disabled={!fb.trim()} onClick={() => { onRevise(fb.trim()); setFb(""); }} className="self-start text-xs px-3 py-2 bg-orange-500 text-white disabled:opacity-40" style={{ clipPath: clip }}>ابعت الإجابات للمدير</button>
+            </div>
+          )}
           {asking && (
             <div className="mt-2 flex flex-col gap-2">
               <textarea value={fb} onChange={(e) => setFb(e.target.value)} rows={3} placeholder="عايز إيه يتغيّر بالظبط؟" className="w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100" />
@@ -1312,6 +1321,7 @@ function AgencyJob({ job, agent, onApprove, onRevise, onDelete, selectMode, sele
 }
 
 const AG_QA = "quality-reviewer";
+const AG_Q_TITLE = "أسئلة المدير قبل ما نبدأ";
 const BRAND_MARKETS = ["مصر", "السعودية", "الإمارات", "الخليج كله", "مصر والخليج"];
 const BRAND_FIELDS = [
   { k: "brand", label: "اسم البراند", ph: "مثلًا: نوفا للتطوير العقاري" },
@@ -1374,6 +1384,47 @@ const AG_TEMPLATES = [
   { group: "تدريب", name: "كورس أو ورشة", title: "إطلاق كورس ", brief: "اسم الكورس أو الورشة: \nالموضوع والمستوى: مبتدئ / متوسط / متقدم\nأونلاين ولا حضوري، والمدة: \nالسعر: \nالجمهور: \nالمطلوب: محاور الكورس (محور لكل جلسة)، صفحة بيع (عنوان + مشكلة + وعد + المحتوى + سعر + CTA)، 5 فيديوهات ترويج بهوكس، رسالة تذكير قبل الميعاد\n\nالفريق المقترح: مدير الحسابات ← كاتب الهوكس" },
 ];
 const AG_TPL_KEY = "jarvis:agency-templates:v1";
+// Auto-pick a template from a task title (most specific rules first) and pre-fill its blanks from the project's brand file.
+const agNorm = (s) => (s || "").toLowerCase().replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+const AG_TPL_RULES = [
+  ["إعلان فيديو AI", (s) => /(\bai\b|ذكاء)/.test(s) && /(فيديو|اعلان)/.test(s)],
+  ["بوستات صور بالـ AI", (s) => /(\bai\b|ذكاء)/.test(s) && /(صور|بوست|تصميم)/.test(s)],
+  ["هوية + لوجو", ["لوجو", "logo", "هويه", "شعار"]],
+  ["برسونال براند لعميل", ["برسونال", "personal", "براند شخصي"]],
+  ["فيديو جولة في وحدة", ["جوله", "تور ", "tour"]],
+  ["ردود واتساب ومتابعة Leads", ["واتساب", "whatsapp", "ردود", "ليدز", "leads", "متابعه العملاء"]],
+  ["دراسة منافسين لمنطقة", ["منافس", "دراسه", "تحليل سوق"]],
+  ["حملة إطلاق مشروع عقاري", ["اطلاق", "لانش", "launch"]],
+  ["إعلانات ممولة لمشروع", ["اعلان", "ads", "ممول", "حمله", "كامبين", "campaign"]],
+  ["كورس أو ورشة", ["كورس", "ورشه", "تدريب", "course", "workshop"]],
+  ["إعادة براندنج حساب", ["براندنج", "rebrand", "تظبيط الحساب", "تطوير الحساب"]],
+  ["خطة محتوى أسبوع", ["محتوي", "كونتنت", "content", "فيديوهات", "ريلز", "reels", "بوستات", "تيك توك", "tiktok", "انستا", "سوشيال"]],
+];
+function agMatchTemplate(text) {
+  const s = agNorm(text) + " ";
+  for (const [name, rule] of AG_TPL_RULES) {
+    const hit = typeof rule === "function" ? rule(s) : rule.some((k) => s.includes(k));
+    if (hit) { const t = AG_TEMPLATES.find((x) => x.name === name); if (t) return t; }
+  }
+  return null;
+}
+function agFillBrief(tpl, pr) {
+  if (!tpl) return "";
+  const b = (pr && pr.brand) || {};
+  const name = (b.brand || "").trim() || (pr ? pr.name : "");
+  const rules = [
+    [/^(اسم المشروع|اسم البراند|البراند|المشروع|المنتج)/, name],
+    [/^الجمهور/, b.audience], [/^السوق$/, b.market], [/^المجال/, b.field],
+    [/^المنافسين/, b.competitors], [/أقوى ميزة/, b.usp], [/^ألوان/, b.colors], [/^الإحساس المطلوب/, b.tone],
+  ];
+  return tpl.brief.split("\n").map((line) => {
+    const m = line.match(/^([^:\n]+):\s*$/);
+    if (!m) return line;
+    const r = rules.find(([re]) => re.test(m[1].trim()));
+    const v = r && (r[1] || "").trim();
+    return v ? `${m[1]}: ${v}` : line;
+  }).join("\n");
+}
 
 const AG_ICONS = ["🧠","🔍","✍️","🎯","🎨","🎬","📈","📣","💼","🤖","👑","⚡"];
 const agIsImg = (v) => typeof v === "string" && /^(data:image\/|https:\/\/)/.test(v);
@@ -1458,6 +1509,8 @@ function AgencyTab({ projects = [], updateProjects }) {
   const [brief, setBrief] = useState("");
   const [projectId, setProjectId] = useState("");
   const [ptaskId, setPtaskId] = useState("");
+  const [autoTpl, setAutoTpl] = useState(null); // null = not applied, "" = applied but no template matched
+  const autoBriefRef = useRef("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [showAgents, setShowAgents] = useState(false);
@@ -1515,6 +1568,33 @@ function AgencyTab({ projects = [], updateProjects }) {
     return () => { supabase.removeChannel(ch); clearInterval(iv); };
   }, [loadAll, loadTask]);
 
+  const applyTask = (pr, t) => {
+    if (!pr) return;
+    setProjectId(pr.id); setPtaskId(t ? t.id : "");
+    if (!t) return;
+    setTitle(t.text);
+    const tpl = agMatchTemplate(t.text);
+    const nb = agFillBrief(tpl, pr);
+    setBrief((cur) => (!cur.trim() || cur === autoBriefRef.current ? nb : cur));
+    autoBriefRef.current = nb;
+    setAutoTpl(tpl ? tpl.name : "");
+    setShowAgents(false);
+  };
+  const prefillDone = useRef(false);
+  useEffect(() => {
+    if (prefillDone.current) return;
+    let pf = null;
+    try { pf = JSON.parse(localStorage.getItem("nova:agencyPrefill") || "null"); } catch (e) { pf = null; }
+    if (!pf) { prefillDone.current = true; return; }
+    const pr = projects.find((p) => p.id === pf.projectId);
+    if (!pr) return; // projects not loaded yet
+    prefillDone.current = true;
+    try { localStorage.removeItem("nova:agencyPrefill"); localStorage.removeItem("nova:agencyTask"); } catch (e) { /* ignore */ }
+    setSel(null);
+    applyTask(pr, (pr.tasks || []).find((x) => x.id === pf.taskId));
+    setTimeout(() => { try { window.scrollTo({ top: 0, behavior: "smooth" }); } catch (e) { /* ignore */ } }, 50);
+  }, [projects]);
+
   const task = tasks.find((t) => t.id === sel) || null;
   const agentBy = (slug) => agents.find((a) => a.slug === slug);
 
@@ -1532,7 +1612,7 @@ function AgencyTab({ projects = [], updateProjects }) {
     if (error) { setErr(error.message); return; }
     await supabase.from("agency_events").insert({ task_id: data.id, agent_slug: "manager", message: "المهمة وصلت للمدير" });
     if (pt && updateProjects) updateProjects(projects.map((x) => (x.id === pr.id ? { ...x, tasks: (x.tasks || []).map((t) => (t.id === pt.id ? { ...t, agencyTaskId: data.id } : t)) } : x)));
-    setTitle(""); setBrief(""); setProjectId(""); setPtaskId(""); setSel(data.id); loadAll();
+    setTitle(""); setBrief(""); setProjectId(""); setPtaskId(""); setAutoTpl(null); autoBriefRef.current = ""; setSel(data.id); loadAll();
   };
   const deleteJobs = async (ids) => {
     if (!ids.length || !task) return;
@@ -1644,14 +1724,14 @@ function AgencyTab({ projects = [], updateProjects }) {
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="عنوان المهمة: مثلًا حملة إطلاق مشروع في الشيخ زايد" className={inputCls} />
             <textarea value={brief} onChange={(e) => setBrief(e.target.value)} rows={4} placeholder="التفاصيل: الهدف، الجمهور، المنصات، الميزانية، أي حاجة المدير لازم يعرفها" className={inputCls} />
             <div className="flex flex-wrap gap-2">
-              <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setPtaskId(""); }} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
+              <select value={projectId} onChange={(e) => { setProjectId(e.target.value); setPtaskId(""); setAutoTpl(null); }} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
                 <option value="">من غير مشروع</option>
-                {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {projects.filter((p) => !p.hold || p.id === projectId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
               {projectId && (() => {
                 const open = ((projects.find((p) => p.id === projectId) || {}).tasks || []).filter((t) => !t.done && !t.agencyTaskId);
                 return (
-                  <select value={ptaskId} onChange={(e) => { const id = e.target.value; setPtaskId(id); const t = open.find((x) => x.id === id); if (t) setTitle(t.text); }} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
+                  <select value={ptaskId} onChange={(e) => { const id = e.target.value; setPtaskId(id); const t = open.find((x) => x.id === id); if (t) applyTask(projects.find((p) => p.id === projectId), t); }} className="flex-1 min-w-[160px] bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100">
                     <option value="">{open.length ? "اختار تاسك من المشروع (اختياري)" : "مفيش تاسكات مفتوحة في المشروع ده"}</option>
                     {open.map((t) => <option key={t.id} value={t.id}>{t.text}</option>)}
                   </select>
@@ -1659,6 +1739,9 @@ function AgencyTab({ projects = [], updateProjects }) {
               })()}
               <button onClick={send} disabled={busy || !title.trim()} className="flex items-center gap-1 px-5 py-2 bg-orange-500 text-white disabled:opacity-40" style={{ clipPath: clip }}>{busy ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} ابعت للمدير</button>
             </div>
+            {autoTpl !== null && (autoTpl
+              ? <div className="text-[11px] text-emerald-300">اتختار قالب «{autoTpl}» أوتوماتيك من اسم التاسك، واتملا من ملف البراند اللي يعرفه. أي سؤال فاضي سيبه عادي، المدير هيسألك عليه قبل ما يبدأ.</div>
+              : <div className="text-[11px] text-amber-300">مالقيتش قالب مناسب للتاسك ده. اختار قالب من فوق، أو اكتب اللي تعرفه، أو ابعت كده والمدير هيسألك على الناقص.</div>)}
             {projectId && (() => { const pr = projects.find((p) => p.id === projectId); return pr && brandFilled(pr.brand)
               ? <div className="text-[11px] text-emerald-300">ملف البراند ✓ هيتبعت مع المهمة</div>
               : <div className="text-[11px] text-amber-300">المشروع ده ملوش ملف براند. املاه من تاب المشاريع عشان الفريق يشتغل على البراند صح.</div>; })()}
@@ -2220,6 +2303,16 @@ function TaskItem({ task, project, appointments, onToggle, onDelete, onEdit, onA
         <span className="text-[10px] px-2 py-0.5 shrink-0" style={{ color: p.color, border: `1px solid ${p.color}55`, background: `${p.color}12` }}>
           {p.label}
         </span>
+        {!task.done && !task.agencyTaskId && (
+          <button
+            onClick={() => { try { localStorage.setItem("nova:agencyPrefill", JSON.stringify({ projectId: project.id, taskId: task.id })); } catch (er) { /* ignore */ } window.dispatchEvent(new CustomEvent("nova:open-agency")); }}
+            title="ابعت لـ Nova Company"
+            className="shrink-0 flex items-center gap-1 text-[11px] px-2 py-1 border border-orange-400/40 text-orange-300 hover:bg-orange-400/10 transition-colors"
+            style={{ clipPath: clip }}
+          >
+            <Sparkles size={12} /> Nova
+          </button>
+        )}
         <button
           onClick={startEdit}
           title="تعديل"
@@ -2314,6 +2407,12 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
 
   const deleteProject = (id) => updateProjects(projects.filter((p) => p.id !== id));
   const [brandFor, setBrandFor] = useState(null);
+  const [holdOpen, setHoldOpen] = useState(() => { try { return localStorage.getItem("nova:holdOpen") === "1"; } catch (e) { return false; } });
+  const toggleHoldSection = () => { const v = !holdOpen; setHoldOpen(v); try { localStorage.setItem("nova:holdOpen", v ? "1" : "0"); } catch (e) { /* ignore */ } };
+  const toggleHold = (id) => {
+    updateProjects(projects.map((p) => (p.id === id ? { ...p, hold: !p.hold } : p)));
+    setOpenIds({});
+  };
 
   const addTask = (projectId) => {
     const d = draft[projectId] || {};
@@ -2386,9 +2485,8 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
         .filter(({ matchesProject, filteredTasks }) => !search.trim() || matchesProject || filteredTasks.length > 0);
       return (
       <>
-      {plist.length > 0 && (
-        <div className="grid grid-cols-4 gap-2.5">
-          {plist.map(({ project }) => {
+      {(() => {
+        const renderTile = ({ project }) => {
             const isOpen = openIds[project.id] ?? false;
             const pc = (project.tasks || []).filter((t) => !t.done).length;
             return (
@@ -2400,9 +2498,25 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
                 {pc > 0 && <span className="absolute -top-1.5 -left-1.5 min-w-[20px] h-5 px-1.5 rounded-full text-[11px] font-mono flex items-center justify-center text-slate-950 font-bold" style={{ background: project.color }}>{pc}</span>}
               </button>
             );
-          })}
-        </div>
-      )}
+        };
+        const active = plist.filter(({ project }) => !project.hold);
+        const held = plist.filter(({ project }) => project.hold);
+        const showHeld = holdOpen || !!search.trim() || held.some(({ project }) => openIds[project.id]);
+        return (
+          <>
+            {active.length > 0 && <div className="grid grid-cols-4 gap-2.5">{active.map(renderTile)}</div>}
+            {held.length > 0 && (
+              <div className="flex flex-col gap-2.5 border border-dashed rounded-2xl p-2.5" style={{ borderColor: "rgba(148,163,184,0.25)" }}>
+                <button onClick={toggleHoldSection} className="flex items-center justify-between text-xs text-slate-400">
+                  <span className="flex items-center gap-1.5"><Pause size={13} /> HOLD — مشاريع موقوفة ({held.length})</span>
+                  {showHeld ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                {showHeld && <div className="grid grid-cols-4 gap-2.5" style={{ opacity: 0.6, filter: "grayscale(0.6)" }}>{held.map(renderTile)}</div>}
+              </div>
+            )}
+          </>
+        );
+      })()}
       {plist.map(({ project, filteredTasks }) => {
           const open = openIds[project.id] ?? false;
           if (!open) return null;
@@ -2417,8 +2531,10 @@ function ProjectsTab({ projects, appointments, updateProjects, addAppointment, f
                   <span className="w-2 h-2 rounded-full" style={{ background: project.color, boxShadow: `0 0 6px ${project.color}` }} />
                   <span className="text-sm font-medium text-slate-100">{project.name}</span>
                   <span className="text-[11px] text-slate-500">({pendingCount} معلقة)</span>
+                  {project.hold && <span className="text-[10px] px-1.5 py-0.5 border border-slate-500/50 text-slate-400">HOLD</span>}
                 </div>
                 <span className="flex items-center gap-1">
+                  <span role="button" tabIndex={0} title={project.hold ? "رجّع المشروع للشغل" : "انقل المشروع لـ HOLD"} onClick={(e) => { e.stopPropagation(); toggleHold(project.id); }} className="flex items-center gap-1 text-[11px] px-2 py-1 border" style={{ clipPath: clip, borderColor: project.hold ? "rgba(52,211,153,0.5)" : "rgba(148,163,184,0.4)", color: project.hold ? "#6ee7b7" : "#cbd5e1" }}>{project.hold ? <><Play size={11} /> رجّعه</> : <><Pause size={11} /> HOLD</>}</span>
                   <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setBrandFor(brandFor === project.id ? null : project.id); }} className="text-[11px] px-2 py-1 border" style={{ clipPath: clip, borderColor: brandFilled(project.brand) ? "rgba(52,211,153,0.5)" : "rgba(251,146,60,0.5)", color: brandFilled(project.brand) ? "#6ee7b7" : "#fdba74" }}>{brandFilled(project.brand) ? "ملف البراند ✓" : "ملف البراند"}</span>
                   <span onClick={(e) => { e.stopPropagation(); deleteProject(project.id); }} className="text-slate-500 hover:text-rose-400 p-1">
                     <Trash2 size={14} />
@@ -6474,7 +6590,7 @@ function DashboardTab({ clients, projects, updateProjects, novaTasks, updateNova
 
   // Urgent + important pending tasks from projects and the NOVA units; just-checked ones stay visible (struck) until refresh so they can be undone.
   const dashTasks = [];
-  projects.forEach((p) => (p.tasks || []).forEach((t) => {
+  projects.forEach((p) => !p.hold && (p.tasks || []).forEach((t) => {
     if ((t.priority === "urgent" || t.priority === "important") && (!t.done || justDone[`p:${p.id}:${t.id}`])) dashTasks.push({ ...t, key: `p:${p.id}:${t.id}`, src: "p", srcId: p.id, source: p.name });
   }));
   NOVA_UNITS.forEach((u) => ((novaTasks && novaTasks[u.key]) || []).forEach((t) => {
