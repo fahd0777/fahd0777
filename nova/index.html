@@ -710,7 +710,20 @@ function AgMarkdown({ text }) {
   const html = useMemo(() => {
     try { return DOMPurify.sanitize(marked.parse(text || "")); } catch (e) { return ""; }
   }, [text]);
-  return <div className="ag-md text-sm leading-7 text-slate-200" dangerouslySetInnerHTML={{ __html: html }} />;
+  const ref = useRef(null);
+  // Every code block (prompts) gets its own «نسخ» button.
+  useEffect(() => {
+    const root = ref.current; if (!root) return;
+    root.querySelectorAll("pre").forEach((pre) => {
+      if (pre.parentElement && pre.parentElement.classList.contains("ag-pre")) return;
+      const wrap = document.createElement("div"); wrap.className = "ag-pre";
+      pre.parentNode.insertBefore(wrap, pre); wrap.appendChild(pre);
+      const btn = document.createElement("button"); btn.type = "button"; btn.className = "ag-copy"; btn.textContent = "نسخ";
+      btn.onclick = async () => { const ok = await agCopyText(pre.innerText.trim()); btn.textContent = ok ? "اتنسخ ✓" : "مقدرتش أنسخ"; setTimeout(() => { btn.textContent = "نسخ"; }, 2000); };
+      wrap.appendChild(btn);
+    });
+  }, [html]);
+  return <div ref={ref} className="ag-md text-sm leading-7 text-slate-200" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 function agTimeAgo(iso) {
@@ -1885,7 +1898,7 @@ function AgencyTab({ projects = [], updateProjects }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <style>{`.ag-cam-busy{animation:agbob .45s steps(2) infinite}.ag-typing circle{animation:agdot 1s infinite}.ag-typing circle:nth-child(2){animation-delay:.15s}.ag-typing circle:nth-child(3){animation-delay:.3s}@keyframes agdot{50%{transform:translateY(-4px)}}.ag-rec,.ag-rec-dot{animation:agrec 1.4s infinite}@keyframes agrec{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.ag-cam-busy,.ag-typing circle,.ag-rec,.ag-rec-dot{animation:none}}.ag-busy .ag-sprite{animation:agbob .45s steps(2) infinite}.ag-busy .ag-mon{animation:agscr 1s steps(3) infinite}@keyframes agbob{50%{transform:translateY(-3px)}}@keyframes agscr{33%{background:#7ee0d6}66%{background:#3bb3a8}}@media (prefers-reduced-motion:reduce){.ag-busy .ag-sprite,.ag-busy .ag-mon{animation:none}}.ag-md h1,.ag-md h2{font-size:17px;color:#fdba74;margin:14px 0 6px}.ag-md h3{font-size:15px;color:#e2e8f0;margin:10px 0 4px}.ag-md ul,.ag-md ol{padding-inline-start:20px;list-style:revert}.ag-md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:12px;margin:8px 0}.ag-md td,.ag-md th{border:1px solid #334155;padding:4px 6px;vertical-align:top}.ag-md pre{direction:ltr;text-align:left;background:#0b1220;padding:8px;overflow-x:auto;font-size:12px}.ag-md a{color:#fb923c}.ag-md blockquote{border-inline-start:3px solid #fb923c;padding-inline-start:8px;color:#94a3b8}`}</style>
+      <style>{`.ag-cam-busy{animation:agbob .45s steps(2) infinite}.ag-typing circle{animation:agdot 1s infinite}.ag-typing circle:nth-child(2){animation-delay:.15s}.ag-typing circle:nth-child(3){animation-delay:.3s}@keyframes agdot{50%{transform:translateY(-4px)}}.ag-rec,.ag-rec-dot{animation:agrec 1.4s infinite}@keyframes agrec{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.ag-cam-busy,.ag-typing circle,.ag-rec,.ag-rec-dot{animation:none}}.ag-busy .ag-sprite{animation:agbob .45s steps(2) infinite}.ag-busy .ag-mon{animation:agscr 1s steps(3) infinite}@keyframes agbob{50%{transform:translateY(-3px)}}@keyframes agscr{33%{background:#7ee0d6}66%{background:#3bb3a8}}@media (prefers-reduced-motion:reduce){.ag-busy .ag-sprite,.ag-busy .ag-mon{animation:none}}.ag-md h1,.ag-md h2{font-size:17px;color:#fdba74;margin:14px 0 6px}.ag-md h3{font-size:15px;color:#e2e8f0;margin:10px 0 4px}.ag-md ul,.ag-md ol{padding-inline-start:20px;list-style:revert}.ag-md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:12px;margin:8px 0}.ag-md td,.ag-md th{border:1px solid #334155;padding:4px 6px;vertical-align:top}.ag-md pre{direction:ltr;text-align:left;background:#0b1220;padding:8px;overflow-x:auto;font-size:12px}.ag-md a{color:#fb923c}.ag-md blockquote{border-inline-start:3px solid #fb923c;padding-inline-start:8px;color:#94a3b8}.ag-md .ag-pre{position:relative;margin:8px 0}.ag-md .ag-pre pre{margin:0;padding-top:34px;white-space:pre-wrap;word-break:break-word}.ag-md .ag-copy{position:absolute;top:6px;right:6px;font-size:12px;padding:3px 12px;background:#fb923c;color:#0b1220;font-weight:700}`}</style>
 
       <Panel className="p-4">
         <CornerTicks />
