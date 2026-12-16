@@ -678,15 +678,20 @@ const AG_TASK_ST = {
   new: { label: "مستنية المدير", color: "#94a3b8" },
   planning: { label: "المدير بيخطط", color: "#22d3ee" },
   working: { label: "الفريق شغال", color: "#fbbf24" },
+  merging: { label: "المدير بيجمّع الملف", color: "#a78bfa" },
   review: { label: "مستنية مراجعتك", color: "#fb7185" },
-  finalizing: { label: "المدير بيجهّز التسليم", color: "#a78bfa" },
+  revising: { label: "المدير بيعدّل الملف", color: "#22d3ee" },
+  finalizing: { label: "المدير بيجمّع الملف", color: "#a78bfa" },
   done: { label: "خلصت", color: "#34d399" },
   cancelled: { label: "اتلغت", color: "#64748b" },
 };
+const AG_GROUPS = { waiting: (t) => t.status === "review", active: (t) => ["new", "planning", "working", "merging", "revising", "finalizing"].includes(t.status), done: (t) => t.status === "done", cancelled: (t) => t.status === "cancelled" };
+const AG_RUNNING = ["new", "planning", "working", "merging", "revising", "finalizing"];
 const AG_JOB_ST = {
   queued: { label: "مستني", color: "#94a3b8" },
   working: { label: "شغال", color: "#fbbf24" },
   review: { label: "سلّم، راجعه", color: "#fb7185" },
+  delivered: { label: "سلّم", color: "#34d399" },
   revision: { label: "بيعدّل", color: "#22d3ee" },
   approved: { label: "اتوافق", color: "#34d399" },
 };
@@ -716,6 +721,185 @@ function agTimeAgo(iso) {
   const h = Math.round(m / 60);
   if (h < 24) return `من ${h} ساعة`;
   return new Date(iso).toLocaleDateString("ar-EG", { day: "numeric", month: "short" });
+}
+
+/* ---------- Final file: export to PDF / Word / WhatsApp ---------- */
+const agFileName = (t) => ((t && t.title) || "Nova").replace(/[\\/:*?"<>|\n\r]+/g, " ").trim().slice(0, 80) || "Nova";
+function agFileMd(task) {
+  const head = [`# ${task.title}`, task.client_name ? `**العميل:** ${task.client_name}` : "", `**التاريخ:** ${new Date(task.updated_at || task.created_at).toLocaleDateString("ar-EG", { day: "numeric", month: "long", year: "numeric" })}`].filter(Boolean).join("\n\n");
+  return head + "\n\n" + (task.final_output || "");
+}
+function agToWhatsApp(md) {
+  const out = [];
+  (md || "").replace(/\r/g, "").split("\n").forEach((raw) => {
+    let l = raw.trimEnd();
+    if (/^\s*\|?\s*:?-{2,}/.test(l) && /^[\s|:\-]+$/.test(l)) return; // table separator
+    if (/^\s*\|.*\|\s*$/.test(l)) l = l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()).filter(Boolean).join(" — ");
+    const h = l.match(/^#{1,6}\s+(.*)$/);
+    if (h) l = "*" + h[1].replace(/\*\*/g, "") + "*";
+    else {
+      l = l.replace(/^(\s*)[-*+]\s+/, (m, s) => s + "• ");
+      l = l.replace(/\*\*(.+?)\*\*/g, "*$1*").replace(/__(.+?)__/g, "*$1*");
+      l = l.replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, "$1: $2");
+      l = l.replace(/`([^`]+)`/g, "$1");
+      if (/^>\s?/.test(l)) l = l.replace(/^>\s?/, "▎");
+      if (/^-{3,}$/.test(l.trim())) l = "──────────";
+    }
+    out.push(l);
+  });
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+function agSaveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+const AG_PRINT_CSS = `.agp{direction:rtl;text-align:right;font-family:Tahoma,"Segoe UI",Arial,sans-serif;color:#111827;background:#fff;font-size:13px;line-height:1.9;padding:8px 4px;width:720px}
+.agp h1{font-size:22px;color:#c2410c;margin:0 0 8px;border-bottom:3px solid #fb923c;padding-bottom:6px}.agp h2{font-size:17px;color:#9a3412;margin:18px 0 6px}.agp h3{font-size:14.5px;margin:12px 0 4px}
+.agp p{margin:4px 0 8px}.agp ul,.agp ol{padding-right:22px;padding-left:0;margin:4px 0 8px}.agp li{margin:2px 0}.agp table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12px}
+.agp td,.agp th{border:1px solid #d1d5db;padding:4px 6px;vertical-align:top}.agp th{background:#fff7ed}.agp blockquote{border-right:3px solid #fb923c;margin:6px 0;padding:2px 10px;color:#4b5563}
+.agp pre,.agp code{direction:ltr;text-align:left;background:#f3f4f6;font-family:Consolas,monospace;font-size:11.5px;white-space:pre-wrap;word-break:break-word}.agp pre{padding:8px}
+.agp h1,.agp h2,.agp h3,.agp tr,.agp li,.agp pre,.agp blockquote{page-break-inside:avoid}`;
+// PDF = the browser's own print sheet ("Save as PDF"): it shapes Arabic perfectly, unlike canvas-based PDF libraries.
+async function agExportPdf(task) {
+  const box = document.createElement("div");
+  box.id = "ag-print";
+  box.innerHTML = `<style>${AG_PRINT_CSS}.agp{width:auto;padding:0}#ag-print{display:none}@media print{body>*:not(#ag-print){display:none!important}#ag-print{display:block!important}html,body{background:#fff!important}@page{size:A4;margin:14mm}}</style><div class="agp">${DOMPurify.sanitize(marked.parse(agFileMd(task)))}</div>`;
+  document.body.appendChild(box);
+  const oldTitle = document.title;
+  document.title = agFileName(task);
+  const done = () => { box.remove(); document.title = oldTitle; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  await new Promise((r) => setTimeout(r, 60));
+  window.print();
+  setTimeout(() => { if (document.body.contains(box)) done(); }, 60000);
+}
+async function agExportWord(task) {
+  const d = await import("https://esm.sh/docx@9.0.2");
+  const FONT = "Arial";
+  const runs = (toks, base = {}) => {
+    const out = [];
+    (toks || []).forEach((t) => {
+      if (t.type === "strong") out.push(...runs(t.tokens, { ...base, bold: true }));
+      else if (t.type === "em") out.push(...runs(t.tokens, { ...base, italics: true }));
+      else if (t.type === "link") out.push(...runs(t.tokens, base), new d.TextRun({ text: ` (${t.href})`, font: FONT, rightToLeft: true, ...base }));
+      else if (t.type === "br") out.push(new d.TextRun({ break: 1 }));
+      else if (t.tokens && t.tokens.length) out.push(...runs(t.tokens, base));
+      else out.push(new d.TextRun({ text: (t.text != null ? t.text : t.raw || "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'"), font: FONT, rightToLeft: true, size: 23, ...base }));
+    });
+    return out;
+  };
+  const P = (children, opt = {}) => new d.Paragraph({ bidirectional: true, alignment: d.AlignmentType.RIGHT, spacing: { after: 100, line: 320 }, children, ...opt });
+  const blocks = [];
+  const walk = (tokens, level = 0) => tokens.forEach((t) => {
+    if (t.type === "heading") blocks.push(P(runs(t.tokens, { bold: true, size: t.depth === 1 ? 34 : t.depth === 2 ? 28 : 25, color: t.depth <= 2 ? "C2410C" : "111827" }), { spacing: { before: 240, after: 120 } }));
+    else if (t.type === "paragraph" || t.type === "text") blocks.push(P(runs(t.tokens || [{ type: "text", text: t.text }])));
+    else if (t.type === "list") t.items.forEach((it, i) => {
+      const inline = []; const nested = [];
+      (it.tokens || []).forEach((x) => (x.type === "list" ? nested.push(x) : inline.push(x)));
+      const pre = new d.TextRun({ text: t.ordered ? `${(Number(t.start) || 1) + i}. ` : "• ", font: FONT, rightToLeft: true, size: 23, bold: !!t.ordered });
+      blocks.push(P([pre, ...runs(inline.flatMap((x) => (x.tokens ? x.tokens : [x])))], { indent: { right: 360 * (level + 1) } }));
+      nested.forEach((n) => walk([n], level + 1));
+    });
+    else if (t.type === "blockquote") walk(t.tokens, level);
+    else if (t.type === "code") t.text.split("\n").forEach((ln) => blocks.push(new d.Paragraph({ children: [new d.TextRun({ text: ln, font: "Consolas", size: 20 })], shading: { fill: "F3F4F6", type: d.ShadingType.CLEAR, color: "auto" } })));
+    else if (t.type === "hr") blocks.push(P([], { border: { bottom: { style: d.BorderStyle.SINGLE, size: 6, color: "FB923C", space: 1 } } }));
+    else if (t.type === "table") {
+      const cell = (c, head) => new d.TableCell({ children: [P(runs(c.tokens, head ? { bold: true } : {}), { spacing: { after: 0 } })], shading: head ? { fill: "FFF7ED", type: d.ShadingType.CLEAR, color: "auto" } : undefined });
+      blocks.push(new d.Table({ visuallyRightToLeft: true, width: { size: 100, type: d.WidthType.PERCENTAGE }, rows: [new d.TableRow({ tableHeader: true, children: t.header.map((c) => cell(c, true)) }), ...t.rows.map((r) => new d.TableRow({ children: r.map((c) => cell(c)) }))] }));
+      blocks.push(P([]));
+    }
+  });
+  walk(marked.lexer(agFileMd(task)));
+  const doc = new d.Document({ styles: { default: { document: { run: { font: FONT, rightToLeft: true } } } }, sections: [{ properties: {}, children: blocks }] });
+  agSaveBlob(await d.Packer.toBlob(doc), agFileName(task) + ".docx");
+}
+async function agCopyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) {
+    const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch (er) { ok = false; } ta.remove(); return ok;
+  }
+}
+function AgFileActions({ task }) {
+  const [st, setSt] = useState({});
+  const run = async (k, fn) => { setSt((s) => ({ ...s, [k]: "busy" })); try { await fn(); setSt((s) => ({ ...s, [k]: "ok" })); } catch (e) { setSt((s) => ({ ...s, [k]: "err" })); } setTimeout(() => setSt((s) => ({ ...s, [k]: undefined })), 2500); };
+  const btn = (k, label, color, fn) => (
+    <button onClick={() => run(k, fn)} disabled={st[k] === "busy"} className="flex items-center gap-1.5 text-sm px-4 py-2.5 border disabled:opacity-60" style={{ clipPath: clip, borderColor: color + "99", color, background: color + "14" }}>
+      {st[k] === "busy" ? <Loader2 size={15} className="animate-spin" /> : st[k] === "ok" ? <Check size={15} /> : <Download size={15} />}
+      {st[k] === "ok" ? (k === "wa" ? "اتنسخ، الصقه في الواتساب" : k === "pdf" ? "اختار «حفظ كـ PDF»" : "اتحمّل") : st[k] === "err" ? "حصلت مشكلة، جرّب تاني" : label}
+    </button>
+  );
+  return (
+    <div className="flex flex-wrap gap-2">
+      {btn("pdf", "PDF", "#fb7185", () => agExportPdf(task))}
+      {btn("word", "Word", "#60a5fa", () => agExportWord(task))}
+      {btn("wa", "نسخ للواتساب", "#34d399", async () => { if (!(await agCopyText(agToWhatsApp(agFileMd(task))))) throw new Error("copy"); })}
+    </div>
+  );
+}
+
+const AG_PROJECT_CHAT = "https://claude.ai/code/project/chan_015XfxMbJ6WmLWtQxCt1x91F";
+function AgRushBox({ onClose }) {
+  const [copied, setCopied] = useState(false);
+  const msg = "شغّل فريق Nova Company دلوقتي";
+  return (
+    <div className="mt-2 border p-3 flex flex-col gap-2 text-sm text-slate-300" style={{ clipPath: clipBig, borderColor: "rgba(251,191,36,0.4)", background: "rgba(15,23,42,0.7)" }}>
+      <div>الفريق بيشتغل لوحده كل ساعة. لو مستعجل، ابعت الجملة دي في شات المشروع على Claude، وهيبدأ الشغل في خلال دقايق:</div>
+      <div className="px-3 py-2 bg-slate-900 border border-slate-700 text-slate-100">{msg}</div>
+      <div className="flex flex-wrap gap-2">
+        <button onClick={async () => { setCopied(await agCopyText(msg)); setTimeout(() => setCopied(false), 2500); }} className="text-xs px-3 py-2 border text-slate-200" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.4)" }}>{copied ? "اتنسخت ✓" : "انسخ الجملة"}</button>
+        <a href={AG_PROJECT_CHAT} target="_blank" rel="noopener noreferrer" className="text-xs px-3 py-2 bg-amber-500/90 text-slate-900" style={{ clipPath: clip }}>افتح شات المشروع</a>
+        <button onClick={onClose} className="text-xs px-3 py-2 border border-slate-600 text-slate-400" style={{ clipPath: clip }}>قفل</button>
+      </div>
+    </div>
+  );
+}
+
+const AG_NTFY_KEY = "nova:ntfyTopic";
+function AgNotifySetup({ onClose }) {
+  const [topic, setTopic] = useState(null);
+  const [state, setState] = useState("loading");
+  const [msg, setMsg] = useState("");
+  useEffect(() => { (async () => { try { const r = await window.storage.get(AG_NTFY_KEY); setTopic(r ? JSON.parse(r.value) : null); setState("ready"); } catch (e) { setState("err"); setMsg("مش قادر أقرا الإعدادات، اتأكد إنك مسجل دخول."); } })(); }, []);
+  const create = async () => {
+    const rnd = Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+    const t = "nova-" + rnd;
+    try { await window.storage.set(AG_NTFY_KEY, JSON.stringify(t)); setTopic(t); } catch (e) { setMsg("حصلت مشكلة في الحفظ، جرّب تاني."); }
+  };
+  const test = async () => {
+    setMsg("بابعت...");
+    try {
+      const r = await fetch("https://ntfy.sh/", { method: "POST", body: JSON.stringify({ topic, title: "NOVA شغالة ✅", message: "كده الإشعارات واصلة. أول ما ملف يجهز هيوصلك هنا.", tags: ["bell"], click: location.href.split("?")[0] }) });
+      setMsg(r.ok ? "اتبعت. لو وصلك على الموبايل يبقى كله تمام." : "ntfy رفض الرسالة، جرّب تاني بعد شوية.");
+    } catch (e) { setMsg("مش قادر أوصل لـ ntfy من النت ده."); }
+  };
+  const step = "flex gap-2 items-start";
+  const num = (n) => <span className="shrink-0 w-6 h-6 flex items-center justify-center text-xs bg-orange-500 text-white">{n}</span>;
+  return (
+    <div className="mb-3 border p-3 flex flex-col gap-3 text-sm text-slate-300" style={{ clipPath: clipBig, borderColor: "rgba(251,146,60,0.45)", background: "rgba(15,23,42,0.75)" }}>
+      <div className="text-orange-300">إشعار على الموبايل أول ما ملف يجهز</div>
+      {state === "loading" && <div className="text-xs text-slate-500">ثانية...</div>}
+      {state === "ready" && !topic && (
+        <>
+          <div className="text-xs text-slate-400">بنستخدم تطبيق مجاني اسمه <b>ntfy</b>. مش محتاج حساب، وبيشتغل حتى لو إشعارات المواقع مش شغالة عندك.</div>
+          <button onClick={create} className="self-start text-sm px-4 py-2 bg-orange-500 text-white" style={{ clipPath: clip }}>فعّل الإشعارات</button>
+        </>
+      )}
+      {state === "ready" && topic && (
+        <>
+          <div className={step}>{num(1)}<div>نزّل تطبيق <b>ntfy</b>: <a className="text-orange-300 underline" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener noreferrer">أندرويد</a> · <a className="text-orange-300 underline" href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener noreferrer">آيفون</a></div></div>
+          <div className={step}>{num(2)}<div className="flex flex-col gap-1.5">
+            <span>افتح التطبيق، دوس <b>+</b>، واكتب الاسم ده بالظبط (ده الكود السري بتاعك):</span>
+            <span className="flex flex-wrap gap-2 items-center"><code className="px-2 py-1 bg-slate-900 border border-slate-700 text-slate-100" style={{ direction: "ltr" }}>{topic}</code><button onClick={() => agCopyText(topic).then((ok) => setMsg(ok ? "الكود اتنسخ" : ""))} className="text-xs px-2 py-1 border border-slate-600 text-slate-300">انسخ</button></span>
+            <span className="text-[11px] text-slate-500">على أندرويد: لو الإشعارات بتتأخر، فعّل «Instant delivery» وانت بتضيف الاسم.</span>
+          </div></div>
+          <div className={step}>{num(3)}<div className="flex flex-wrap gap-2 items-center">جرّب: <button onClick={test} className="text-xs px-3 py-1.5 border text-emerald-300" style={{ clipPath: clip, borderColor: "rgba(52,211,153,0.5)" }}>ابعت إشعار تجربة</button></div></div>
+        </>
+      )}
+      {msg && <div className="text-xs text-slate-400">{msg}</div>}
+      <button onClick={onClose} className="self-start text-xs px-3 py-1.5 border border-slate-600 text-slate-400" style={{ clipPath: clip }}>قفل</button>
+    </div>
+  );
 }
 
 /* ---------- Camera: animated live office (agents walk, hand files, deliver to Fahd) ---------- */
@@ -1556,7 +1740,7 @@ function AgencyTab({ projects = [], updateProjects }) {
 
   useEffect(() => { loadAll(); }, [loadAll]);
   useEffect(() => { loadTask(sel); try { if (sel) localStorage.setItem("nova:agencyTask", sel); } catch (e) { /* ignore */ } }, [sel, loadTask]);
-  useEffect(() => { if (loaded && (!sel || !tasks.some((t) => t.id === sel)) && tasks[0]) setSel(tasks[0].id); }, [loaded, tasks, sel]);
+  useEffect(() => { if (loaded && (!sel || !tasks.some((t) => t.id === sel)) && tasks[0]) setSel((tasks.find(AG_GROUPS.waiting) || tasks[0]).id); }, [loaded, tasks, sel]);
   const selRef = useRef(sel); selRef.current = sel;
   useEffect(() => {
     const ch = supabase.channel("agency-live")
@@ -1662,13 +1846,27 @@ function AgencyTab({ projects = [], updateProjects }) {
     await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: j.agent_slug, message: `فهد طلب تعديل من ${agentBy(j.agent_slug)?.name || j.agent_slug}` });
     loadTask(task.id); loadAll();
   };
+  const approveFile = async () => {
+    await supabase.from("agency_tasks").update({ status: "done" }).eq("id", task.id);
+    await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: "manager", message: "فهد وافق على الملف النهائي" });
+    markProjectDone(task); setTaskGroup("done"); loadAll();
+  };
+  const reviseFile = async (fb) => {
+    await supabase.from("agency_tasks").update({ status: "working", feedback: fb }).eq("id", task.id);
+    await supabase.from("agency_events").insert({ task_id: task.id, agent_slug: "manager", message: "فهد طلب تعديل على الملف، المدير هيعدّله" });
+    setFileFb(""); setFileAsk(false); loadAll();
+  };
+  const [fileFb, setFileFb] = useState("");
+  const [fileAsk, setFileAsk] = useState(false);
+  const [rushOpen, setRushOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const cancel = async () => { await setTaskStatus("cancelled"); loadAll(); };
   const [delAsk, setDelAsk] = useState(false);
   const remove = async () => { if (!delAsk) { setDelAsk(true); setTimeout(() => setDelAsk(false), 7000); return; } setDelAsk(false); const tid = task.id; await supabase.from("agency_tasks").delete().eq("id", tid); if (updateProjects && projects.some((pr) => (pr.tasks || []).some((x) => x.agencyTaskId === tid))) updateProjects(projects.map((pr) => ({ ...pr, tasks: (pr.tasks || []).map((x) => { if (x.agencyTaskId !== tid) return x; const { agencyTaskId, doneByAgency, ...rest } = x; return rest; }) }))); setSel(null); loadAll(); };
 
   const lastPing = useMemo(() => { const e = events.find((x) => x.agent_slug === "manager"); return e ? e.created_at : null; }, [events]);
   const inReview = jobs.filter((j) => j.status === "review" && !(j.agent_slug === "manager" && j.title === AG_Q_TITLE)).length;
-  const tst = task ? (AG_TASK_ST[task.status] || AG_TASK_ST.new) : null;
+  const tst = task ? (task.status === "working" && task.final_output ? AG_TASK_ST.revising : (AG_TASK_ST[task.status] || AG_TASK_ST.new)) : null;
   const inputCls = "w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100 placeholder:text-slate-500";
 
   return (
@@ -1679,8 +1877,12 @@ function AgencyTab({ projects = [], updateProjects }) {
         <CornerTicks />
         <div className="flex items-center justify-between gap-2 mb-3">
           <div className="text-base text-orange-300">مهمة جديدة للمدير</div>
-          <button onClick={() => setShowAgents((x) => !x)} className="flex items-center gap-1 text-xs px-3 py-2 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}><Users size={14} /> الموظفين ({agents.length})</button>
+          <div className="flex gap-2">
+            <button onClick={() => setNotifOpen((x) => !x)} className="flex items-center gap-1 text-xs px-3 py-2 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}><Bell size={14} /> إشعارات الموبايل</button>
+            <button onClick={() => setShowAgents((x) => !x)} className="flex items-center gap-1 text-xs px-3 py-2 border text-slate-300" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.3)" }}><Users size={14} /> الموظفين ({agents.length})</button>
+          </div>
         </div>
+        {notifOpen && <AgNotifySetup onClose={() => setNotifOpen(false)} />}
         {showAgents ? <AgencyAgents agents={agents} reload={loadAll} /> : (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-2 items-center">
@@ -1752,8 +1954,8 @@ function AgencyTab({ projects = [], updateProjects }) {
       </Panel>
 
       {tasks.length > 0 && (() => {
-        const groups = { waiting: (t) => t.status === "review", active: (t) => ["new", "planning", "working"].includes(t.status), done: (t) => ["finalizing", "done"].includes(t.status), cancelled: (t) => t.status === "cancelled" };
-        const labels = { waiting: "مستنياك", active: "شغالة", done: "خلصت", cancelled: "اتلغت" };
+        const groups = AG_GROUPS;
+        const labels = { waiting: "📥 مستنياك", active: "شغالة", done: "خلصت", cancelled: "اتلغت" };
         const pool = tasks.filter((t) => !projFilter || t.client_name === projFilter);
         const counts = Object.fromEntries(Object.keys(groups).map((g) => [g, pool.filter(groups[g]).length]));
         const g = taskGroup || (counts.waiting ? "waiting" : counts.active ? "active" : "done");
@@ -1768,7 +1970,7 @@ function AgencyTab({ projects = [], updateProjects }) {
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {Object.keys(groups).map((k) => (
-                <button key={k} onClick={() => { setTaskGroup(k); setShowOld(false); }} className="text-xs px-3 py-1.5 border flex items-center gap-1.5" style={{ clipPath: clip, borderColor: g === k ? "#fb923c" : "rgba(148,163,184,0.25)", color: g === k ? "#fdba74" : "#94a3b8", background: g === k ? "rgba(251,146,60,0.1)" : "transparent" }}>
+                <button key={k} onClick={() => { setTaskGroup(k); setShowOld(false); const first = pool.filter(groups[k])[0]; if (first) setSel(first.id); }} className={(k === "waiting" ? "text-sm px-4 py-2" : "text-xs px-3 py-1.5") + " border flex items-center gap-1.5"} style={{ clipPath: clip, borderColor: g === k ? "#fb923c" : "rgba(148,163,184,0.25)", color: g === k ? "#fdba74" : "#94a3b8", background: g === k ? "rgba(251,146,60,0.1)" : "transparent" }}>
                   {labels[k]}
                   <span className="text-[10px] px-1.5" style={{ background: k === "waiting" && counts[k] ? "#fb7185" : "rgba(148,163,184,0.2)", color: k === "waiting" && counts[k] ? "#fff" : "inherit" }}>{counts[k]}</span>
                 </button>
@@ -1794,11 +1996,11 @@ function AgencyTab({ projects = [], updateProjects }) {
               <div className="flex gap-2 overflow-x-auto pb-1" style={{ scrollSnapType: "x mandatory" }}>
                 {list.map((t) => {
                   const st = AG_TASK_ST[t.status] || AG_TASK_ST.new;
-                  const fin = t.status === "done" || t.status === "finalizing";
+                  const fin = t.status === "done";
                   return (
                     <button key={t.id} onClick={() => (taskSelMode ? setTaskSel((x) => (x.includes(t.id) ? x.filter((y) => y !== t.id) : [...x, t.id])) : setSel(t.id))} className="shrink-0 text-right border px-3 py-2 min-w-[150px] max-w-[220px]" style={{ scrollSnapAlign: "start", clipPath: clip, borderColor: taskSelMode && taskSel.includes(t.id) ? "#fb7185" : t.id === sel ? "#fb923c" : "rgba(148,163,184,0.2)", background: taskSelMode && taskSel.includes(t.id) ? "rgba(225,29,72,0.14)" : t.id === sel ? "rgba(251,146,60,0.1)" : "rgba(15,23,42,0.4)" }}>
                       <div className="text-sm text-slate-100 truncate flex items-center gap-1">{taskSelMode && <span className="w-4 h-4 border-2 shrink-0 flex items-center justify-center" style={{ borderColor: taskSel.includes(t.id) ? "#fb7185" : "#64748b", background: taskSel.includes(t.id) ? "#e11d48" : "transparent" }}>{taskSel.includes(t.id) && <Check size={11} className="text-white" />}</span>}{fin && <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />}<span className="truncate">{t.title}</span></div>
-                      <div className="text-[11px] truncate" style={{ color: fin ? "#34d399" : st.color }}>{fin ? (t.status === "done" ? "خلصت" : "خلصت · المدير بيكتب الملخص") : st.label}{t.client_name ? " · " + t.client_name : ""}</div>
+                      <div className="text-[11px] truncate" style={{ color: fin ? "#34d399" : st.color }}>{fin ? "خلصت" : t.status === "review" && t.final_output ? "الملف جاهز، افتحه" : t.status === "working" && t.final_output ? AG_TASK_ST.revising.label : st.label}{t.client_name ? " · " + t.client_name : ""}</div>
                     </button>
                   );
                 })}
@@ -1824,6 +2026,13 @@ function AgencyTab({ projects = [], updateProjects }) {
             </div>
             <AgencyOffice agents={agents} jobs={jobs} task={task} events={events} />
             {task.status === "new" && <div className="text-xs text-slate-400 mt-3">المهمة في الطابور. المدير هيستلمها في جولته الجاية (كل ساعة){lastPing ? `، آخر حركة ${agTimeAgo(lastPing)}` : ""}.</div>}
+            {["working", "merging", "finalizing", "revising"].includes(task.status) && <div className="text-xs text-slate-400 mt-3">{task.final_output ? "المدير بيعدّل الملف حسب ملاحظتك." : "الفريق شغال."} أول ما الملف يجهز هينزل في «مستنياك» ويوصلك إشعار.</div>}
+            {AG_RUNNING.includes(task.status) && (
+              <div className="mt-2">
+                <button onClick={() => setRushOpen((x) => !x)} className="flex items-center gap-1 text-xs px-3 py-2 border text-amber-300" style={{ clipPath: clip, borderColor: "rgba(251,191,36,0.5)", background: "rgba(251,191,36,0.08)" }}><Zap size={14} /> ابدأ دلوقتي</button>
+                {rushOpen && <AgRushBox onClose={() => setRushOpen(false)} />}
+              </div>
+            )}
             {jobs.some((j) => j.agent_slug === "manager" && j.title === AG_Q_TITLE && j.status === "review") && (
               <div className="text-sm text-rose-300 mt-3">المدير عنده أسئلة قبل ما يبدأ. جاوب عليها تحت في «شغل الفريق» ودوس «ابعت الإجابات للمدير»، أو «كمّل بافتراضاتك».</div>
             )}
@@ -1838,8 +2047,28 @@ function AgencyTab({ projects = [], updateProjects }) {
           {task.final_output && (
             <Panel className="p-4" glow>
               <CornerTicks />
-              <div className="text-base text-emerald-300 mb-2">التسليم النهائي من المدير</div>
-              <AgMarkdown text={task.final_output} />
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <div>
+                  <div className="text-lg text-emerald-300">📄 الملف النهائي</div>
+                  <div className="text-[11px] text-slate-400">المدير جمّع فيه شغل الفريق كله{task.revision_count > 0 ? ` · اتعدّل ${task.revision_count} مرة` : ""}</div>
+                </div>
+                <AgFileActions task={task} />
+              </div>
+              <div className="border-t pt-3" style={{ borderColor: "rgba(148,163,184,0.15)" }}><AgMarkdown text={task.final_output} /></div>
+              {task.status === "review" && (
+                <div className="mt-4 border-t pt-3 flex flex-col gap-2" style={{ borderColor: "rgba(148,163,184,0.15)" }}>
+                  <div className="flex flex-wrap gap-2">
+                    <button onClick={approveFile} className="flex items-center gap-1.5 text-sm px-5 py-2.5 bg-emerald-500 text-slate-950" style={{ clipPath: clip }}><Check size={16} /> موافق، خلصت</button>
+                    <button onClick={() => setFileAsk((x) => !x)} className="text-sm px-5 py-2.5 border text-amber-300" style={{ clipPath: clip, borderColor: "rgba(251,191,36,0.55)" }}>عايز تعديل</button>
+                  </div>
+                  {fileAsk && (
+                    <>
+                      <textarea value={fileFb} onChange={(e) => setFileFb(e.target.value)} rows={4} placeholder="اكتب التعديل: «غيّر الجزء الفلاني»، «زوّد كذا»، «شيل كذا»… المدير هيعدّل الملف بس." className="w-full bg-slate-900/80 border border-slate-700 px-3 py-2 text-base text-slate-100" />
+                      <button disabled={!fileFb.trim()} onClick={() => reviseFile(fileFb.trim())} className="self-start text-sm px-4 py-2 bg-amber-500/90 text-slate-900 disabled:opacity-40" style={{ clipPath: clip }}>ابعت التعديل للمدير</button>
+                    </>
+                  )}
+                </div>
+              )}
             </Panel>
           )}
 
@@ -1851,8 +2080,9 @@ function AgencyTab({ projects = [], updateProjects }) {
           )}
 
           {jobs.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <SectionTitle color="#fb923c">شغل الفريق</SectionTitle>
+            <details open={!task.final_output || jobs.some((j) => j.status === "review")} className="border px-3 py-2" style={{ clipPath: clip, borderColor: "rgba(148,163,184,0.2)" }}>
+            <summary className="text-sm text-slate-300 cursor-pointer">تفاصيل الفريق: شغل كل موظف لوحده ({jobs.length})</summary>
+            <div className="flex flex-col gap-2 mt-2">
               <div className="flex flex-wrap justify-end gap-2">
                 {jobSelMode ? (
                   <>
@@ -1867,6 +2097,7 @@ function AgencyTab({ projects = [], updateProjects }) {
               </div>
               {jobs.map((j) => <AgencyJob key={j.id + j.status + (j.revision_count || 0) + ":" + jobsOpenV} job={j} agent={agentBy(j.agent_slug)} defaultOpen={(jobsOpen && j.status !== "approved") || (j.agent_slug === "manager" && j.title === AG_Q_TITLE && j.status === "review")} selectMode={jobSelMode} selected={jobSel.includes(j.id)} onToggleSelect={() => setJobSel((x) => (x.includes(j.id) ? x.filter((y) => y !== j.id) : [...x, j.id]))} onDelete={() => deleteJobs([j.id])} onApprove={() => approve(j)} onRevise={(fb) => revise(j, fb)} />)}
             </div>
+            </details>
           )}
 
           {events.length > 0 && (
@@ -7085,6 +7316,13 @@ function ThemePicker({ theme, updateTheme }) {
 function App() {
   const [tab, setTab] = useState("dashboard");
   useEffect(() => { const h = () => setTab("agency"); window.addEventListener("nova:open-agency", h); return () => window.removeEventListener("nova:open-agency", h); }, []);
+  useEffect(() => {
+    // Notification links open ?task=<id> straight on that task in Nova Company.
+    try {
+      const u = new URL(location.href); const id = u.searchParams.get("task");
+      if (id && /^[0-9a-f-]{36}$/i.test(id)) { localStorage.setItem("nova:agencyTask", id); setTab("agency"); u.searchParams.delete("task"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
+    } catch (e) { /* ignore */ }
+  }, []);
   const [dayStatus, setDayStatus] = useState(null);
   const [apptDone, setApptDone] = useState({});
   const apptDoneRef = useRef({});
