@@ -7622,6 +7622,34 @@ function App() {
     }
     if (uniq.length !== appointments.length) { setAppointments(uniq); persist(KEYS.appointments, uniq); }
   }, [loaded, appointments, courses]);
+  // Keep the calendar in step with the courses tab: the course's session is the source of truth.
+  // - a session's appointment always carries the session's current date/time (postponed sessions move on the calendar too)
+  // - an upcoming lecture appointment that no session points to anymore (old date after a postpone, or a deleted course) is removed
+  useEffect(() => {
+    if (!loaded || !loadOk.current[KEYS.appointments] || !loadOk.current[KEYS.courses] || !courses.length) return;
+    const byAppt = new Map();
+    const courseIds = new Set();
+    courses.forEach((c) => { courseIds.add(c.id); (c.lectures || []).forEach((l, i) => { if (l && l.apptId) byAppt.set(l.apptId, { c, l, i }); }); });
+    const todayStr = todayISO();
+    const needsFix = (a) => {
+      if (!a || a.source !== "lecture" || !a.courseId) return false;
+      const hit = byAppt.get(a.id);
+      if (hit) return !!hit.l.date && (hit.l.date !== a.date || (hit.l.time && hit.l.time !== a.time) || (hit.l.duration && Number(hit.l.duration) !== Number(a.duration)));
+      return (a.date || "") >= todayStr; // orphan on an upcoming day
+    };
+    if (!appointments.some(needsFix)) return;
+    setAppointments((prev) => {
+      const next = [];
+      prev.forEach((a) => {
+        if (!needsFix(a)) { next.push(a); return; }
+        const hit = byAppt.get(a.id);
+        if (hit) next.push({ ...a, date: hit.l.date, time: hit.l.time || a.time, duration: hit.l.duration || a.duration, lectureIdx: hit.i, projectName: hit.c.name });
+        // else: orphan -> dropped
+      });
+      persist(KEYS.appointments, next);
+      return next;
+    });
+  }, [loaded, courses, appointments]);
   // Self-heal: a session linked to an appointment that no longer exists gets its appointment back
   useEffect(() => {
     if (!loaded || !loadOk.current[KEYS.appointments] || !loadOk.current[KEYS.courses]) return;
