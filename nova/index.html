@@ -3622,6 +3622,58 @@ function SchedulePlanner({ initial = null, startDate, onStartDate, count, appoin
   );
 }
 
+/* Free-text notes on the left of a course card. Saves by itself shortly after typing stops, and on leaving the box. */
+function CourseNotes({ note, onSave }) {
+  const [draft, setDraft] = useState(note || "");
+  const [status, setStatus] = useState("");
+  const box = useRef(null);
+  const timer = useRef(null);
+  const latest = useRef({});
+  latest.current = { draft, note: note || "", onSave };
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    const { draft: d, note: n, onSave: save } = latest.current;
+    setStatus((s) => (s === "typing" ? "saved" : s));
+    if (d !== n) save(d);
+  }, []);
+  // Take a value changed elsewhere, but never over what is being typed.
+  useEffect(() => { if (document.activeElement !== box.current) setDraft(note || ""); }, [note]);
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === "hidden") flush(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => { document.removeEventListener("visibilitychange", onHide); flush(); };
+  }, [flush]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight + 2, 260) + "px";
+  }, [draft]);
+  return (
+    <label className="flex flex-col gap-1 w-full md:w-2/5 md:max-w-2xl shrink-0">
+      <span className="flex items-center justify-between text-[11px] text-amber-300/90">
+        <span>📝 ملاحظات</span>
+        <span className="text-[10px] text-slate-500">{status === "typing" ? "بيتحفظ..." : status === "saved" ? "اتحفظت ✓" : ""}</span>
+      </span>
+      <textarea
+        ref={box}
+        dir="auto"
+        rows={2}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setStatus("typing");
+          clearTimeout(timer.current);
+          timer.current = setTimeout(flush, 800);
+        }}
+        onBlur={flush}
+        placeholder="اكتب ملاحظاتك عن الكورس..."
+        className="w-full md:flex-1 md:min-h-[84px] bg-slate-900/40 border border-amber-400/25 focus:border-amber-400/70 outline-none text-sm leading-relaxed text-slate-100 placeholder:text-slate-500 px-2.5 py-1.5 resize-none"
+      />
+    </label>
+  );
+}
+
 function CourseCard({ course, appointments, onUpdate, onDelete, addAppointment, deleteAppointment, addAccountEntry, removeAccountEntry, onMoveUp, onMoveDown, canMoveUp, canMoveDown, position, focusKey = null }) {
   const pushUndo = useContext(UndoCtx);
   const [open, setOpen] = useState(false);
@@ -3752,7 +3804,8 @@ function CourseCard({ course, appointments, onUpdate, onDelete, addAppointment, 
   return (
     <Panel className="p-0 overflow-hidden">
       <CornerTicks />
-      <div className="w-full flex flex-col gap-2 px-4 py-3">
+      <div className="w-full flex flex-col md:flex-row gap-3 px-4 py-3">
+      <div className="flex-1 min-w-0 flex flex-col gap-2">
         <div className="flex items-center gap-2 w-full">
           {editingName ? (
             <>
@@ -3900,6 +3953,8 @@ function CourseCard({ course, appointments, onUpdate, onDelete, addAppointment, 
             <Trash2 size={14} />
           </span>
         </div>
+      </div>
+      <CourseNotes note={course.note} onSave={(n) => onUpdate({ ...course, note: n })} />
       </div>
 
       {collecting && (
