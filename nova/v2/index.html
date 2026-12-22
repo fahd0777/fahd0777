@@ -6799,9 +6799,9 @@ try { localStorage.removeItem("nova:dashFold"); } catch (e) { /* ignore */ }
 /* ================= v2 building blocks ================= */
 const V2_SECTIONS = [
   { key: "day", label: "اليوم", Icon: Clock3, tabs: [["dashboard", "خط اليوم"], ["calendar", "الكاليندر"], ["daily", "العادات"], ["workout", "التمرين"]] },
-  { key: "work", label: "الشغل", Icon: Briefcase, tabs: [["projects", "المشاريع"], ["clients", "العملاء"], ["nova", "NOVA"], ["agency", "Nova Company"]] },
-  { key: "money", label: "الفلوس", Icon: Wallet, tabs: [["accounts", "الحسابات"]] },
-  { key: "grow", label: "التطوّر", Icon: BookOpen, tabs: [["courses", "الكورسات"], ["goals", "الأهداف"]] },
+  { key: "work", label: "الشغل", Icon: Briefcase, tabs: [["projects", "المشاريع"], ["clients", "العملاء"], ["accounts", "الحسابات"], ["nova", "NOVA"], ["agency", "Nova Company"]] },
+  { key: "courses", label: "الكورسات", Icon: BookOpen, tabs: [["courses", "الكورسات"]] },
+  { key: "goals", label: "الأهداف", Icon: Target, tabs: [["goals", "الأهداف"]] },
 ];
 const v2SectionOf = (tab) => V2_SECTIONS.find((s) => s.tabs.some(([k]) => k === tab)) || V2_SECTIONS[0];
 const v2TabIcon = (k) => (NAV_TABS.find((t) => t.key === k) || {}).Icon || Folder;
