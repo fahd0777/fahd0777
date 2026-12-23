@@ -1,7 +1,8 @@
 // Service worker — فهد إبراهيم portfolio
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'fahd-' + VERSION;
-const SHELL = ['./', 'index.html', 'logo.png', 'icon-192.png', 'icon-512.png', 'manifest.json'];
+const PAGES = ['./', 'services.html', 'projects.html', 'training.html', 'about.html', 'contact.html'];
+const SHELL = [...PAGES, 'style.css', 'fonts.css', 'app.js', 'pwa.js', 'img/mark.png', 'logo.png', 'icon-192.png', 'icon-512.png', 'manifest.json'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -26,12 +27,23 @@ self.addEventListener('fetch', (e) => {
   const isFont = url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com';
   if (url.origin !== location.origin && !isFont) return;
 
-  // Pages: network first so updates show immediately, cache as offline fallback
+  // Pages: network first so updates show immediately; each page is cached under its own address for offline use
   if (req.mode === 'navigate') {
+    const key = url.origin + url.pathname;
     e.respondWith(
       fetch(req)
-        .then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('index.html', copy)); return res; })
-        .catch(() => caches.match('index.html'))
+        .then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(key, copy)); } return res; })
+        .catch(() => caches.match(key).then((hit) => hit || caches.match('./')))
+    );
+    return;
+  }
+
+  // Code and styles: network first too, so a page never runs with an older script
+  if (/\.(js|css)$/.test(url.pathname)) {
+    e.respondWith(
+      fetch(req)
+        .then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; })
+        .catch(() => caches.match(req))
     );
     return;
   }

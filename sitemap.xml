@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://fahd0777.github.io/fahd0777/</loc>
-    <changefreq>monthly</changefreq>
-    <priority>1.0</priority>
-  </url>
+  <url><loc>https://fahd0777.github.io/fahd0777/</loc></url>
+  <url><loc>https://fahd0777.github.io/fahd0777/services.html</loc></url>
+  <url><loc>https://fahd0777.github.io/fahd0777/projects.html</loc></url>
+  <url><loc>https://fahd0777.github.io/fahd0777/training.html</loc></url>
+  <url><loc>https://fahd0777.github.io/fahd0777/about.html</loc></url>
+  <url><loc>https://fahd0777.github.io/fahd0777/contact.html</loc></url>
 </urlset>
