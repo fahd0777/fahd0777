@@ -1,5 +1,5 @@
 // Service worker — فهد إبراهيم portfolio
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE = 'fahd-' + VERSION;
 const PAGES = ['./', 'services.html', 'projects.html', 'training.html', 'about.html', 'contact.html'];
 const SHELL = [...PAGES, 'style.css', 'fonts.css', 'app.js', 'pwa.js', 'img/mark.png', 'logo.png', 'icon-192.png', 'icon-512.png', 'manifest.json'];

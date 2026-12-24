@@ -158,19 +158,18 @@ const top_=$('top'),menu=o=>{top_.classList.toggle('open',o);$('menu').setAttrib
 $('menu').onclick=()=>menu(!top_.classList.contains('open'));
 addEventListener('keydown',e=>{if(e.key=='Escape')menu(false)});
 
-/* ---------- moving between pages, with the gold line ---------- */
-const w=$('wipe'),wipe=(k,ms)=>w.animate(k,{duration:ms,easing:'cubic-bezier(.7,0,.2,1)',fill:'forwards'}).finished;
-const shut=async()=>{w.style.visibility='visible';await wipe([{transform:'scale(.004,0)'},{transform:'scale(.004,1)'}],300);await wipe([{transform:'scale(.004,1)'},{transform:'scale(1,1)'}],360)};
-const reveal=async()=>{w.style.visibility='visible';await wipe([{transform:'scale(1,1)',transformOrigin:'50% 0'},{transform:'scale(1,0)',transformOrigin:'50% 0'}],480);w.style.visibility='hidden'};
+/* ---------- moving between pages: dim, a flash of the bolt, the next page rises in (looks and timing in style.css) ---------- */
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const shut=()=>{root.classList.add('shut');return wait(570)};
+const reveal=()=>{root.classList.add('from');root.classList.remove('shut');return wait(380)};
 let busy=false,homeY=0;
 function show(v){if(now=='home')homeY=scrollY;now=v;born=performance.now()+(calm?0:250);
  if(!site){for(const k of['home',...keys])$('v-'+k).hidden=k!=v;for(const a of $('nav').children)a.hash=='#'+v?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current');scrollTo({top:v=='home'?homeY:0,behavior:'instant'})}
  layout();onScroll();if(calm)draw(0)}
-if(site){/* separate files: close the curtain here, open it on the next page */
+if(site){/* separate files: dim here; the next page starts dark, by the script in its head */
  const here=new URL('.',location.href).href;
  addEventListener('click',async e=>{const a=e.target.closest?.('a[href]');if(!a||calm||busy||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||!a.href.startsWith(here)||a.target)return;e.preventDefault();if(a.href==location.href)return menu(false);busy=true;try{sessionStorage.setItem('wipe','1')}catch{}await shut();location.href=a.href});
  addEventListener('pageshow',e=>{if(e.persisted){busy=false;menu(false);reveal()}});
- let came=0;try{came=sessionStorage.getItem('wipe');sessionStorage.removeItem('wipe')}catch{}if(came&&!calm)reveal();
 }else{const want=()=>{const h=location.hash.slice(1);return keys.includes(h)?h:'home'};
  const go=async()=>{menu(false);if(busy||want()==now)return;if(calm)return show(want());busy=true;try{await shut();show(want());await reveal()}finally{busy=false}if(want()!=now)go()};
  addEventListener('hashchange',go);show(want())}
